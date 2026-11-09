@@ -10,8 +10,20 @@
     "gpio": 19,
     "reverse": false
   },
-  "relay": {
-    "gpio": 27
+  "relay1": {
+    "gpio": 17,
+    "name": "Rel\u00e9 1",
+    "enabled": true
+  },
+  "relay2": {
+    "gpio": 22,
+    "name": "Rel\u00e9 2",
+    "enabled": true
+  },
+  "relay3": {
+    "gpio": 20,
+    "name": "Rel\u00e9 3",
+    "enabled": true
   },
   "camera": {
     "on": true,

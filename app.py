@@ -7,7 +7,8 @@ Serves index.html (tabs: Styring / Konfigurasjon / Kobling) and a tiny JSON API:
     GET  /config         current config
     POST /config         save config.json and restart the motors
     POST /drive          {"surge": -1..1, "yaw": -1..1} -> status
-    POST /relay          {"on": true/false} -> status. Off at start, and after a new config
+    POST /relay          {"relay": "relay1".."relay3", "on": true/false} -> status. 409 if disabled.
+                         All off at start, and after a new config
     GET  /camera         camera status
     POST /camera         {"on": true/false}: off = no video over 4G until it's turned on again
     GET  /video          H.264 in fragmented MP4, endless, for MediaSource. 409 when the camera is off
@@ -64,8 +65,9 @@ class Handler(BaseHTTPRequestHandler):
                 last_drive = time.monotonic()
                 self.reply_json(boat.status())
             elif self.path == "/relay":
-                boat.set_relay(body["on"])
-                log.info("Relay %s", "on" if boat.relay_on else "off")
+                if not boat.set_relay(body["relay"], body["on"]):
+                    return self.send_error(409, "Relay disabled")
+                log.info("%s %s", body["relay"], "on" if body["on"] else "off")
                 self.reply_json(boat.status())
             elif self.path == "/camera":
                 cfg = dict(boat.config, camera=dict(boat.config["camera"], on=bool(body["on"])))

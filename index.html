@@ -6,10 +6,10 @@
 <title>Båt</title>
 <style>
   :root { --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #6b7280; --line: #e3e6ea;
-          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --relay: #9333ea; --warn: #fef3c7; }
+          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --relay1: #9333ea; --relay2: #0d9488; --relay3: #db2777; --warn: #fef3c7; }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111418; --card: #1a1e24; --text: #e8eaed; --muted: #9aa1ab; --line: #2a3038;
-            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --relay: #c084fc; --warn: #422006; }
+            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --relay1: #c084fc; --relay2: #2dd4bf; --relay3: #f472b6; --warn: #422006; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
@@ -19,10 +19,10 @@
   #conn { font-size: 13px; padding: 2px 10px; border-radius: 99px; background: var(--line); }
   #conn.ok { background: var(--fwd); color: #fff; }
   #conn.bad { background: var(--rev); color: #fff; }
-  nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
-  nav button { border: 0; background: none; color: var(--muted); font: inherit; padding: 8px 14px;
+  nav, .subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  nav button, .subtabs button { border: 0; background: none; color: var(--muted); font: inherit; padding: 8px 14px;
                border-bottom: 2px solid transparent; cursor: pointer; }
-  nav button.active { color: var(--text); border-color: var(--accent); }
+  nav button.active, .subtabs button.active { color: var(--text); border-color: var(--accent); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
   .hint { color: var(--muted); font-size: 13px; text-align: center; }
   .pad { display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; justify-content: center; margin: 8px 0; }
@@ -57,7 +57,9 @@
   .gpio .pin.used { color: #fff; border-color: transparent; }
   .gpio .pin.used.left { background: var(--left); }
   .gpio .pin.used.right { background: var(--right); }
-  .gpio .pin.used.relay { background: var(--relay); }
+  .gpio .pin.used.relay1 { background: var(--relay1); }
+  .gpio .pin.used.relay2 { background: var(--relay2); }
+  .gpio .pin.used.relay3 { background: var(--relay3); }
   .gpio .pin.used.gnd { background: var(--text); color: var(--bg); }
   .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--muted); }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
@@ -67,9 +69,9 @@
   .cam video { width: 100%; height: 100%; object-fit: contain; display: block; }
   #cam-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa1ab; }
   .cam-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
-  .cam-bar button, #relay { padding: 6px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  .cam-bar button, #relays button { padding: 6px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
                     border-radius: 6px; cursor: pointer; white-space: nowrap; }
-  #relay { justify-self: start; }
+  #relays button { justify-self: start; }
   #cam-info { color: var(--muted); font-size: 13px; text-align: right; }
   [hidden] { display: none !important; }
 </style>
@@ -99,30 +101,51 @@
     <div class="card">
       <div class="motor"><b>Venstre</b><div class="bar"><div class="fill" id="bar-left"></div></div><span class="num" id="num-left"></span></div>
       <div class="motor"><b>Høyre</b><div class="bar"><div class="fill" id="bar-right"></div></div><span class="num" id="num-right"></span></div>
-      <div class="motor"><b>Relé</b><button id="relay">…</button></div>
+      <div id="relays"></div>
     </div>
   </section>
 
   <section id="config" hidden>
     <form id="form" class="card">
-      <label><span>Fart<small>Throttle når en tast holdes (0–1)</small></span><input name="speed" type="number" min="0" max="1" step="0.05"></label>
-      <label><span>Sving<small>Hvor kraftig båten svinger (0–1)</small></span><input name="turn" type="number" min="0" max="1" step="0.05"></label>
-      <label><span>Motorpoler<small>Antall magneter, for RPM</small></span><input name="poles" type="number" min="2" step="2"></label>
-      <h2>Venstre motor</h2>
-      <label><span>GPIO</span><input name="left.gpio" type="number" min="0" max="27"></label>
-      <label><span>Snu retning</span><input name="left.reverse" type="checkbox"></label>
-      <h2>Høyre motor</h2>
-      <label><span>GPIO</span><input name="right.gpio" type="number" min="0" max="27"></label>
-      <label><span>Snu retning</span><input name="right.reverse" type="checkbox"></label>
-      <h2>Relé</h2>
-      <label><span>GPIO<small>IN på reléet. Av ved oppstart og etter lagring</small></span><input name="relay.gpio" type="number" min="0" max="27"></label>
-      <h2>Kamera</h2>
-      <label><span>Oppløsning<small>480p er 640×480, 1440p er QHD (2560×1440)</small></span><select name="camera.height">
-        <option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option>
-      </select></label>
-      <label><span>Bilder per sekund<small id="fps-max"></small></span><input name="camera.fps" type="number" min="1" max="30"></label>
-      <p class="note" id="cam-data"></p>
-      <label><span>Enhet<small>Tom = finn USB-kameraet selv</small></span><input name="camera.device" placeholder="auto"></label>
+      <div class="subtabs">
+        <button type="button" data-sub="drive" class="active">Styring</button><button type="button" data-sub="esc">ESC</button><button type="button" data-sub="cam">Kamera</button><button type="button" data-sub="relay">Relé</button>
+      </div>
+      <div data-sub="drive">
+        <label><span>Fart<small>Throttle når en tast holdes (0–1)</small></span><input name="speed" type="number" min="0" max="1" step="0.05"></label>
+        <label><span>Sving<small>Hvor kraftig båten svinger (0–1)</small></span><input name="turn" type="number" min="0" max="1" step="0.05"></label>
+      </div>
+      <div data-sub="esc" hidden>
+        <label><span>Motorpoler<small>Antall magneter, for RPM</small></span><input name="poles" type="number" min="2" step="2"></label>
+        <h2>Venstre motor</h2>
+        <label><span>GPIO</span><input name="left.gpio" type="number" min="0" max="27"></label>
+        <label><span>Snu retning</span><input name="left.reverse" type="checkbox"></label>
+        <h2>Høyre motor</h2>
+        <label><span>GPIO</span><input name="right.gpio" type="number" min="0" max="27"></label>
+        <label><span>Snu retning</span><input name="right.reverse" type="checkbox"></label>
+      </div>
+      <div data-sub="cam" hidden>
+        <label><span>Oppløsning<small>480p er 640×480, 1440p er QHD (2560×1440)</small></span><select name="camera.height">
+          <option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option>
+        </select></label>
+        <label><span>Bilder per sekund<small id="fps-max"></small></span><input name="camera.fps" type="number" min="1" max="30"></label>
+        <p class="note" id="cam-data"></p>
+        <label><span>Enhet<small>Tom = finn USB-kameraet selv</small></span><input name="camera.device" placeholder="auto"></label>
+      </div>
+      <div data-sub="relay" hidden>
+        <p class="note">Alle reléer er av ved oppstart og etter lagring.</p>
+        <h2>Relé 1</h2>
+        <label><span>Navn</span><input name="relay1.name" maxlength="20"></label>
+        <label><span>GPIO<small>IN1 på reléet</small></span><input name="relay1.gpio" type="number" min="0" max="27"></label>
+        <label><span>Aktivert<small>Av = holdes av og kan ikke skrus på, f.eks. når det som er koblet til er tatt av båten</small></span><input name="relay1.enabled" type="checkbox"></label>
+        <h2>Relé 2</h2>
+        <label><span>Navn</span><input name="relay2.name" maxlength="20"></label>
+        <label><span>GPIO<small>IN2 på reléet</small></span><input name="relay2.gpio" type="number" min="0" max="27"></label>
+        <label><span>Aktivert<small>Av = holdes av og kan ikke skrus på, f.eks. når det som er koblet til er tatt av båten</small></span><input name="relay2.enabled" type="checkbox"></label>
+        <h2>Relé 3</h2>
+        <label><span>Navn</span><input name="relay3.name" maxlength="20"></label>
+        <label><span>GPIO<small>IN3 på reléet</small></span><input name="relay3.gpio" type="number" min="0" max="27"></label>
+        <label><span>Aktivert<small>Av = holdes av og kan ikke skrus på, f.eks. når det som er koblet til er tatt av båten</small></span><input name="relay3.enabled" type="checkbox"></label>
+      </div>
       <button id="save" type="submit">Lagre</button><span id="saved"></span>
     </form>
   </section>
@@ -130,7 +153,7 @@
   <!-- Built from /config by showWiring(), so it always matches the saved GPIOs. -->
   <section id="wiring" hidden>
     <div class="card">
-      <h2>Ledninger fra ESC-er og relé til Pi</h2>
+      <h2>Ledninger fra ESC-er og reléer til Pi</h2>
       <p class="note">Hentet fra lagret konfigurasjon. Endrer du GPIO under Konfigurasjon, oppdateres denne siden.</p>
       <table id="wires"></table>
       <div id="wire-warn"></div>
@@ -139,11 +162,9 @@
       <h2>Stiftlisten (40 pinner)</h2>
       <p class="note">Sett ovenfra med USB-portene ned: stiftlisten er på høyre kant, og pinne 1 (firkantet loddepunkt) er øverst til venstre.</p>
       <div id="header" class="gpio"></div>
-      <div class="legend">
+      <div class="legend" id="legend">
         <span><i style="background: var(--left)"></i>Venstre ESC</span>
         <span><i style="background: var(--right)"></i>Høyre ESC</span>
-        <span><i style="background: var(--relay)"></i>Relé</span>
-        <span><i style="background: var(--text)"></i>GND i bruk</span>
       </div>
     </div>
     <div class="card">
@@ -189,8 +210,7 @@ setInterval(async () => {
     const s = await r.json();
     showMotor('left', s.left);
     showMotor('right', s.right);
-    relayOn = s.relay;
-    document.getElementById('relay').textContent = relayOn ? 'På – skru av' : 'Av – skru på';
+    showRelays(s.relays);
     setConn(s.simulated ? 'Simulering' : 'Tilkoblet', s.simulated ? '' : 'ok');
   } catch {
     setConn('Ingen kontakt', 'bad');
@@ -206,10 +226,29 @@ function showMotor(side, m) {
     Math.round(t * 100) + ' %  ' + (m.rpm === null ? '– rpm' : m.rpm + ' rpm');
 }
 
-let relayOn = false;
-document.getElementById('relay').onclick = e => {
+const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);  // names come from the config form
+
+let relays = {}, relaysShown = '';
+function showRelays(r) {
+  relays = r;
+  const el = document.getElementById('relays');
+  const names = JSON.stringify(Object.values(r).map(x => x.name));
+  if (names !== relaysShown) {  // rebuild only when renamed, so a click isn't lost
+    relaysShown = names;
+    el.innerHTML = Object.entries(r).map(([k, x]) =>
+      `<div class="motor"><b>${esc(x.name)}</b><button data-relay="${k}"></button></div>`).join('');
+  }
+  for (const b of el.querySelectorAll('button')) {
+    const x = r[b.dataset.relay];
+    b.disabled = !x.enabled;
+    b.textContent = !x.enabled ? 'Deaktivert' : x.on ? 'På – skru av' : 'Av – skru på';
+  }
+}
+document.getElementById('relays').onclick = e => {
+  const k = e.target.dataset.relay;
+  if (!k) return;
   e.target.blur();  // so the space bar doesn't toggle it again
-  fetch('/relay', { method: 'POST', body: JSON.stringify({ on: !relayOn }) });
+  fetch('/relay', { method: 'POST', body: JSON.stringify({ relay: k, on: !relays[k].on }) });
 };
 
 function setConn(text, cls) {
@@ -233,6 +272,13 @@ for (const b of document.querySelectorAll('nav button')) {
 
 // Config form: field names like "left.gpio" map to nested keys.
 const form = document.getElementById('form');
+
+// Sub-tabs only hide fields; Lagre saves all of them.
+for (const b of form.querySelectorAll('.subtabs button'))
+  b.onclick = () => {
+    for (const x of form.querySelectorAll('[data-sub]'))
+      x.tagName === 'BUTTON' ? x.classList.toggle('active', x === b) : x.hidden = x.dataset.sub !== b.dataset.sub;
+  };
 
 async function loadConfig() {
   const cfg = await (await fetch('/config')).json();
@@ -266,16 +312,16 @@ form.oninput = showLimits;
 
 form.onsubmit = async e => {
   e.preventDefault();
-  const cfg = { left: {}, right: {}, relay: {}, camera: {} };
+  const cfg = {};
   for (const input of form.elements) {
     if (!input.name) continue;
     const [a, b] = input.name.split('.');
     const value = input.type === 'checkbox' ? input.checked : input.type === 'text' ? input.value : Number(input.value);
-    if (b) cfg[a][b] = value; else cfg[a] = value;
+    if (b) (cfg[a] ??= {})[b] = value; else cfg[a] = value;
   }
   document.getElementById('saved').textContent = 'Lagrer…';
   await fetch('/config', { method: 'POST', body: JSON.stringify(cfg) });
-  document.getElementById('saved').textContent = 'Lagret, motorene, reléet og kameraet er startet på nytt';
+  document.getElementById('saved').textContent = 'Lagret, motorene, reléene og kameraet er startet på nytt';
   loadConfig();
 };
 
@@ -391,7 +437,7 @@ function showCam() {
 // Wiring guide. HEADER[i] is physical pin i+1: a number is a GPIO (BCM), a string is power/ground.
 const HEADER = ['3V3', '5V', 2, '5V', 3, 'GND', 4, 14, 'GND', 15, 17, 18, 27, 'GND', 22, 23, '3V3', 24, 10, 'GND',
                 9, 25, 11, 8, 'GND', 7, 0, 1, 5, 'GND', 6, 12, 13, 'GND', 19, 16, 26, 20, 'GND', 21];
-const SIDES = { left: 'Venstre ESC', right: 'Høyre ESC', relay: 'Relé' };
+const RELAYS = ['relay1', 'relay2', 'relay3'];
 
 const lower = s => s[0].toLowerCase() + s.slice(1);  // 'Venstre ESC' -> 'venstre ESC'
 const pinOf = gpio => { const i = HEADER.indexOf(gpio); return i < 0 ? null : i + 1; };
@@ -409,29 +455,34 @@ async function showWiring() {
   const cfg = await (await fetch('/config')).json();
   const used = {};  // physical pin -> {side, what}
   const rows = [], warnings = [];
+  const SIDES = { left: 'Venstre ESC', right: 'Høyre ESC' };
+  for (const k of RELAYS) SIDES[k] = esc(cfg[k].name);
 
-  const sides = ['left', 'right', 'relay'];
+  const sides = ['left', 'right', ...RELAYS];
+  const shown = sides.filter(k => cfg[k].enabled !== false);  // disabled relays still hold their pin, so they stay in the clash check
   for (const [i, a] of sides.entries())
     for (const b of sides.slice(i + 1))
       if (cfg[a].gpio === cfg[b].gpio)
         warnings.push(`${SIDES[a]} og ${lower(SIDES[b])} står begge på GPIO${cfg[a].gpio}. De må ha hver sin pinne.`);
-  for (const side of sides) {
+  for (const side of shown) {
     const gpio = cfg[side].gpio, pin = pinOf(gpio), name = lower(SIDES[side]);
     if (pin === null) { warnings.push(`GPIO${gpio} (${name}) finnes ikke på stiftlisten.`); continue; }
     if (gpio === 0 || gpio === 1) warnings.push(`GPIO${gpio} (${name}) er reservert for HAT-EEPROM. Velg en annen.`);
     if (gpio === 2 || gpio === 3) warnings.push(`GPIO${gpio} (${name}) har fast pull-up for I2C. Velg helst en annen.`);
     if (gpio === 14 || gpio === 15) warnings.push(`GPIO${gpio} (${name}) er seriellporten. Slå den av i raspi-config, eller velg en annen.`);
-    const signal = side === 'relay' ? 'IN' : 'signal';
+    const relay = RELAYS.includes(side), signal = relay ? 'IN' + side.slice(5) : 'signal';
     const gnd = nearestGnd(pin, Object.keys(used).map(Number));
     used[pin] = { side, what: signal };
     used[gnd] = { side, what: 'GND' };
-    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]}</b></td><td>${side === 'relay' ? 'IN' : 'Signal (ofte hvit/gul)'}</td><td>Pinne ${pin} (GPIO${gpio})</td></tr>`,
-              `<tr><td></td><td>GND${side === 'relay' ? '' : ' (ofte svart/brun)'}</td><td>Pinne ${gnd} (GND)</td></tr>`);
-    if (side !== 'relay')
+    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]}</b></td><td>${relay ? signal : 'Signal (ofte hvit/gul)'}</td><td>Pinne ${pin} (GPIO${gpio})</td></tr>`,
+              `<tr><td></td><td>GND${relay ? '' : ' (ofte svart/brun)'}</td><td>Pinne ${gnd} (GND)</td></tr>`);
+    if (!relay)
       rows.push(`<tr><td></td><td>Retning</td><td>${cfg[side].reverse ? 'Snudd i programvare' : 'Normal'}</td></tr>`);
   }
 
   document.getElementById('wires').innerHTML = '<tr><th>Til</th><th>Ledning</th><th>Til Pi</th></tr>' + rows.join('');
+  document.getElementById('legend').innerHTML = shown.map(s => `<span><i style="background: var(--${s})"></i>${SIDES[s]}</span>`).join('')
+    + '<span><i style="background: var(--text)"></i>GND i bruk</span>';
   document.getElementById('wire-warn').innerHTML = warnings.map(w => `<div class="warn">⚠ ${w}</div>`).join('');
 
   // 20 rows: label, odd pin, even pin, label.

@@ -19,6 +19,7 @@ except ImportError:
 
 log = logging.getLogger("boat")
 
+RELAYS = ("relay1", "relay2", "relay3")
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 DEFAULT_CONFIG = {
     "speed": 0.3,  # throttle while a key is held (0..1)
@@ -26,7 +27,11 @@ DEFAULT_CONFIG = {
     "poles": 14,   # motor magnets, used to turn eRPM into RPM
     "left": {"gpio": 18, "reverse": False},
     "right": {"gpio": 19, "reverse": False},
-    "relay": {"gpio": 17},  # relay IN; off at start, high = on
+    # Relay IN pins, high = on. All are held off at start. enabled: False = can't be turned on,
+    # e.g. while the light is taken off the boat.
+    "relay1": {"gpio": 17, "name": "Relé 1", "enabled": True},
+    "relay2": {"gpio": 27, "name": "Relé 2", "enabled": True},
+    "relay3": {"gpio": 22, "name": "Relé 3", "enabled": True},
     # on: off = no video over 4G. height: a key of RESOLUTIONS. The bitrate follows from height
     # and fps (camera.kbps). device: "" = the first USB camera.
     "camera": {"on": True, "height": 480, "fps": 15, "device": ""},
@@ -52,6 +57,12 @@ def clean_config(cfg):
         return {"gpio": int(s.get("gpio", DEFAULT_CONFIG[name]["gpio"])),
                 "reverse": bool(s.get("reverse", False))}
 
+    def relay(key):
+        r, d = cfg.get(key, {}), DEFAULT_CONFIG[key]
+        return {"gpio": int(r.get("gpio", d["gpio"])),
+                "name": str(r.get("name", "")).strip()[:20] or d["name"],
+                "enabled": bool(r.get("enabled", d["enabled"]))}
+
     def camera():
         c, d = cfg.get("camera", {}), DEFAULT_CONFIG["camera"]
         height = int(c.get("height", d["height"]))
@@ -67,7 +78,7 @@ def clean_config(cfg):
         "poles": max(2, int(cfg.get("poles", DEFAULT_CONFIG["poles"]))),
         "left": side("left"),
         "right": side("right"),
-        "relay": {"gpio": int(cfg.get("relay", {}).get("gpio", DEFAULT_CONFIG["relay"]["gpio"]))},
+        **{key: relay(key) for key in RELAYS},
         "camera": camera(),
     }
 
@@ -75,7 +86,7 @@ def clean_config(cfg):
 def load_config():
     if not os.path.exists(CONFIG_FILE):
         return clean_config({})
-    with open(CONFIG_FILE) as f:
+    with open(CONFIG_FILE, encoding="utf-8") as f:
         return clean_config(json.load(f))
 
 
@@ -89,18 +100,23 @@ class Boat:
         self.config = config
         self.left = Esc(config["left"]["gpio"], config["poles"], config["left"]["reverse"])
         self.right = Esc(config["right"]["gpio"], config["poles"], config["right"]["reverse"])
-        self.relay = None  # None = simulated: no gpiozero, or the pin couldn't be claimed
-        self.relay_on = False
-        if OutputDevice and not SIMULATED:
+        # Disabled relays are claimed too, so their pin is held low instead of floating.
+        self.relays = dict.fromkeys(RELAYS)  # None = simulated: no gpiozero, or the pin couldn't be claimed
+        self.relay_on = dict.fromkeys(RELAYS, False)
+        for key in RELAYS if OutputDevice and not SIMULATED else ():
             try:
-                self.relay = OutputDevice(config["relay"]["gpio"], initial_value=False)
+                self.relays[key] = OutputDevice(config[key]["gpio"], initial_value=False)
             except Exception as e:
-                log.warning("Relay on GPIO%d not available: %s", config["relay"]["gpio"], e)
+                log.warning("%s on GPIO%d not available: %s", key, config[key]["gpio"], e)
 
-    def set_relay(self, on):
-        self.relay_on = bool(on)
-        if self.relay:
-            self.relay.value = self.relay_on
+    def set_relay(self, key, on):
+        """False for an unknown or disabled relay, which stays off."""
+        if key not in RELAYS or not self.config[key]["enabled"]:
+            return False
+        self.relay_on[key] = bool(on)
+        if self.relays[key]:
+            self.relays[key].value = self.relay_on[key]
+        return True
 
     def drive(self, surge, yaw):
         self.left.throttle, self.right.throttle = mix(surge, yaw, self.config["speed"], self.config["turn"])
@@ -113,11 +129,13 @@ class Boat:
             "simulated": SIMULATED,
             "left": {"throttle": self.left.throttle, "rpm": self.left.rpm},
             "right": {"throttle": self.right.throttle, "rpm": self.right.rpm},
-            "relay": self.relay_on,
+            "relays": {key: {"name": self.config[key]["name"], "enabled": self.config[key]["enabled"],
+                             "on": self.relay_on[key]} for key in RELAYS},
         }
 
     def close(self):
         self.left.close()
         self.right.close()
-        if self.relay:
-            self.relay.close()
+        for relay in self.relays.values():
+            if relay:
+                relay.close()

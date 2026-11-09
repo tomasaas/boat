@@ -10,8 +10,8 @@ make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg 
 
 - **Styring:** hold piltastene eller WASD (begge virker samtidig). Slipp = stopp.
 - **Kamera:** øverst på Styring. *Skru av kamera* stopper videoen helt til du skrur den på igjen (huskes etter omstart).
-- **Relé:** knappen *Relé* på Styring slår det av og på.
-- **Konfigurasjon:** fart, svingstyrke, GPIO og retning per motor, GPIO for reléet, og kameraets oppløsning og fps. Lagres i `config.json`.
+- **Reléer:** tre stykker, med hver sin knapp på Styring. Et deaktivert relé holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
+- **Konfigurasjon:** underfanene Styring, ESC, Kamera og Relé, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, og kameraets oppløsning og fps. Lagres i `config.json`.
 
 Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og logikk virker, men ingen signaler sendes.
 
@@ -153,7 +153,9 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `poles` | Antall magneter i motoren (for RPM). |
 | `left.gpio`, `right.gpio` | GPIO-pinne for hver ESC. |
 | `left.reverse`, `right.reverse` | Snu en motor som går feil vei. |
-| `relay.gpio` | GPIO-pinne for IN på reléet (GND til GND). Høy = på. Av ved oppstart og etter lagring. |
+| `relay1`–`relay3` `.gpio` | GPIO-pinne for IN1–IN3 på reléet (GND til GND). Høy = på. Alle er av ved oppstart og etter lagring. |
+| `relay1`–`relay3` `.name` | Navnet på knappen, maks 20 tegn (f.eks. «Lys»). |
+| `relay1`–`relay3` `.enabled` | `false` = pinnen holdes lav og reléet kan ikke skrus på (`POST /relay` gir 409). |
 | `camera.on` | `false` = ingen video over nettet. Settes med knappen i GUI-en (`POST /camera`). |
 | `camera.height` | 480, 720, 1080 eller 1440. |
 | `camera.fps` | 1–30, men maks `max_fps(height)` (15 i 1440p). |
@@ -168,7 +170,7 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `GET /config` | Konfigurasjon som JSON. |
 | `POST /config` | Lagrer og starter motorene på nytt. |
 | `POST /drive` | `{"surge": -1..1, "yaw": -1..1}` → `Boat.status()`. Må sendes minst hvert 0,5 s. |
-| `POST /relay` | `{"on": true/false}` → `Boat.status()`, som har `relay`. |
+| `POST /relay` | `{"relay": "relay1".."relay3", "on": true/false}` → `Boat.status()`, som har `relays` (`name`, `enabled`, `on`). 409 hvis deaktivert. |
 | `GET /camera` | Kamerastatus: `on`, `running`, `viewers`, `width`, `height`, `fps`, `actual_fps`, `kbps` (bitraten nå), `temp`, `degraded` (grunn til nedsatt video), `max_fps`. |
 | `POST /camera` | `{"on": true/false}`. Lagres i `config.json`. |
 | `GET /video` | Video til nettleseren: H.264 i fragmentert MP4, uendelig. `X-Codec` er codec-strengen til MediaSource. 409 når kameraet er av, 503 uten ffmpeg. |
