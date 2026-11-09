@@ -6,10 +6,18 @@
     boat.close()
 """
 import json
+import logging
 import os
 
 from camera import RESOLUTIONS, max_fps
 from dshot import SIMULATED, Esc
+
+try:
+    from gpiozero import OutputDevice  # preinstalled on Raspberry Pi OS
+except ImportError:
+    OutputDevice = None
+
+log = logging.getLogger("boat")
 
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 DEFAULT_CONFIG = {
@@ -18,6 +26,7 @@ DEFAULT_CONFIG = {
     "poles": 14,   # motor magnets, used to turn eRPM into RPM
     "left": {"gpio": 18, "reverse": False},
     "right": {"gpio": 19, "reverse": False},
+    "relay": {"gpio": 17},  # relay IN; off at start, high = on
     # on: off = no video over 4G. height: a key of RESOLUTIONS. The bitrate follows from height
     # and fps (camera.kbps). device: "" = the first USB camera.
     "camera": {"on": True, "height": 480, "fps": 15, "device": ""},
@@ -58,6 +67,7 @@ def clean_config(cfg):
         "poles": max(2, int(cfg.get("poles", DEFAULT_CONFIG["poles"]))),
         "left": side("left"),
         "right": side("right"),
+        "relay": {"gpio": int(cfg.get("relay", {}).get("gpio", DEFAULT_CONFIG["relay"]["gpio"]))},
         "camera": camera(),
     }
 
@@ -79,6 +89,18 @@ class Boat:
         self.config = config
         self.left = Esc(config["left"]["gpio"], config["poles"], config["left"]["reverse"])
         self.right = Esc(config["right"]["gpio"], config["poles"], config["right"]["reverse"])
+        self.relay = None  # None = simulated: no gpiozero, or the pin couldn't be claimed
+        self.relay_on = False
+        if OutputDevice and not SIMULATED:
+            try:
+                self.relay = OutputDevice(config["relay"]["gpio"], initial_value=False)
+            except Exception as e:
+                log.warning("Relay on GPIO%d not available: %s", config["relay"]["gpio"], e)
+
+    def set_relay(self, on):
+        self.relay_on = bool(on)
+        if self.relay:
+            self.relay.value = self.relay_on
 
     def drive(self, surge, yaw):
         self.left.throttle, self.right.throttle = mix(surge, yaw, self.config["speed"], self.config["turn"])
@@ -91,8 +113,11 @@ class Boat:
             "simulated": SIMULATED,
             "left": {"throttle": self.left.throttle, "rpm": self.left.rpm},
             "right": {"throttle": self.right.throttle, "rpm": self.right.rpm},
+            "relay": self.relay_on,
         }
 
     def close(self):
         self.left.close()
         self.right.close()
+        if self.relay:
+            self.relay.close()

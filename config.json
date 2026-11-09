@@ -10,6 +10,9 @@
     "gpio": 19,
     "reverse": false
   },
+  "relay": {
+    "gpio": 27
+  },
   "camera": {
     "on": true,
     "height": 480,

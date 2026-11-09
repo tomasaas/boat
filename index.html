@@ -6,10 +6,10 @@
 <title>Båt</title>
 <style>
   :root { --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #6b7280; --line: #e3e6ea;
-          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --warn: #fef3c7; }
+          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --relay: #9333ea; --warn: #fef3c7; }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111418; --card: #1a1e24; --text: #e8eaed; --muted: #9aa1ab; --line: #2a3038;
-            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --warn: #422006; }
+            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --relay: #c084fc; --warn: #422006; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
@@ -57,6 +57,7 @@
   .gpio .pin.used { color: #fff; border-color: transparent; }
   .gpio .pin.used.left { background: var(--left); }
   .gpio .pin.used.right { background: var(--right); }
+  .gpio .pin.used.relay { background: var(--relay); }
   .gpio .pin.used.gnd { background: var(--text); color: var(--bg); }
   .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--muted); }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
@@ -66,8 +67,9 @@
   .cam video { width: 100%; height: 100%; object-fit: contain; display: block; }
   #cam-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa1ab; }
   .cam-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
-  .cam-bar button { padding: 6px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  .cam-bar button, #relay { padding: 6px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
                     border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  #relay { justify-self: start; }
   #cam-info { color: var(--muted); font-size: 13px; text-align: right; }
   [hidden] { display: none !important; }
 </style>
@@ -97,6 +99,7 @@
     <div class="card">
       <div class="motor"><b>Venstre</b><div class="bar"><div class="fill" id="bar-left"></div></div><span class="num" id="num-left"></span></div>
       <div class="motor"><b>Høyre</b><div class="bar"><div class="fill" id="bar-right"></div></div><span class="num" id="num-right"></span></div>
+      <div class="motor"><b>Relé</b><button id="relay">…</button></div>
     </div>
   </section>
 
@@ -111,6 +114,8 @@
       <h2>Høyre motor</h2>
       <label><span>GPIO</span><input name="right.gpio" type="number" min="0" max="27"></label>
       <label><span>Snu retning</span><input name="right.reverse" type="checkbox"></label>
+      <h2>Relé</h2>
+      <label><span>GPIO<small>IN på reléet. Av ved oppstart og etter lagring</small></span><input name="relay.gpio" type="number" min="0" max="27"></label>
       <h2>Kamera</h2>
       <label><span>Oppløsning<small>480p er 640×480, 1440p er QHD (2560×1440)</small></span><select name="camera.height">
         <option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option>
@@ -125,7 +130,7 @@
   <!-- Built from /config by showWiring(), so it always matches the saved GPIOs. -->
   <section id="wiring" hidden>
     <div class="card">
-      <h2>Ledninger fra ESC til Pi</h2>
+      <h2>Ledninger fra ESC-er og relé til Pi</h2>
       <p class="note">Hentet fra lagret konfigurasjon. Endrer du GPIO under Konfigurasjon, oppdateres denne siden.</p>
       <table id="wires"></table>
       <div id="wire-warn"></div>
@@ -137,6 +142,7 @@
       <div class="legend">
         <span><i style="background: var(--left)"></i>Venstre ESC</span>
         <span><i style="background: var(--right)"></i>Høyre ESC</span>
+        <span><i style="background: var(--relay)"></i>Relé</span>
         <span><i style="background: var(--text)"></i>GND i bruk</span>
       </div>
     </div>
@@ -183,6 +189,8 @@ setInterval(async () => {
     const s = await r.json();
     showMotor('left', s.left);
     showMotor('right', s.right);
+    relayOn = s.relay;
+    document.getElementById('relay').textContent = relayOn ? 'På – skru av' : 'Av – skru på';
     setConn(s.simulated ? 'Simulering' : 'Tilkoblet', s.simulated ? '' : 'ok');
   } catch {
     setConn('Ingen kontakt', 'bad');
@@ -197,6 +205,12 @@ function showMotor(side, m) {
   document.getElementById('num-' + side).textContent =
     Math.round(t * 100) + ' %  ' + (m.rpm === null ? '– rpm' : m.rpm + ' rpm');
 }
+
+let relayOn = false;
+document.getElementById('relay').onclick = e => {
+  e.target.blur();  // so the space bar doesn't toggle it again
+  fetch('/relay', { method: 'POST', body: JSON.stringify({ on: !relayOn }) });
+};
 
 function setConn(text, cls) {
   const el = document.getElementById('conn');
@@ -252,7 +266,7 @@ form.oninput = showLimits;
 
 form.onsubmit = async e => {
   e.preventDefault();
-  const cfg = { left: {}, right: {}, camera: {} };
+  const cfg = { left: {}, right: {}, relay: {}, camera: {} };
   for (const input of form.elements) {
     if (!input.name) continue;
     const [a, b] = input.name.split('.');
@@ -261,7 +275,7 @@ form.onsubmit = async e => {
   }
   document.getElementById('saved').textContent = 'Lagrer…';
   await fetch('/config', { method: 'POST', body: JSON.stringify(cfg) });
-  document.getElementById('saved').textContent = 'Lagret, motorene og kameraet er startet på nytt';
+  document.getElementById('saved').textContent = 'Lagret, motorene, reléet og kameraet er startet på nytt';
   loadConfig();
 };
 
@@ -377,8 +391,9 @@ function showCam() {
 // Wiring guide. HEADER[i] is physical pin i+1: a number is a GPIO (BCM), a string is power/ground.
 const HEADER = ['3V3', '5V', 2, '5V', 3, 'GND', 4, 14, 'GND', 15, 17, 18, 27, 'GND', 22, 23, '3V3', 24, 10, 'GND',
                 9, 25, 11, 8, 'GND', 7, 0, 1, 5, 'GND', 6, 12, 13, 'GND', 19, 16, 26, 20, 'GND', 21];
-const SIDES = { left: 'Venstre', right: 'Høyre' };
+const SIDES = { left: 'Venstre ESC', right: 'Høyre ESC', relay: 'Relé' };
 
+const lower = s => s[0].toLowerCase() + s.slice(1);  // 'Venstre ESC' -> 'venstre ESC'
 const pinOf = gpio => { const i = HEADER.indexOf(gpio); return i < 0 ? null : i + 1; };
 
 // The GND pin physically closest to `pin` that isn't already taken.
@@ -395,23 +410,28 @@ async function showWiring() {
   const used = {};  // physical pin -> {side, what}
   const rows = [], warnings = [];
 
-  if (cfg.left.gpio === cfg.right.gpio)
-    warnings.push(`Begge ESC-ene står på GPIO${cfg.left.gpio}. De må ha hver sin pinne.`);
-  for (const side of ['left', 'right']) {
-    const gpio = cfg[side].gpio, pin = pinOf(gpio), name = SIDES[side].toLowerCase();
-    if (pin === null) { warnings.push(`GPIO${gpio} (${name} ESC) finnes ikke på stiftlisten.`); continue; }
-    if (gpio === 0 || gpio === 1) warnings.push(`GPIO${gpio} (${name} ESC) er reservert for HAT-EEPROM. Velg en annen.`);
-    if (gpio === 2 || gpio === 3) warnings.push(`GPIO${gpio} (${name} ESC) har fast pull-up for I2C. Velg helst en annen.`);
-    if (gpio === 14 || gpio === 15) warnings.push(`GPIO${gpio} (${name} ESC) er seriellporten. Slå den av i raspi-config, eller velg en annen.`);
+  const sides = ['left', 'right', 'relay'];
+  for (const [i, a] of sides.entries())
+    for (const b of sides.slice(i + 1))
+      if (cfg[a].gpio === cfg[b].gpio)
+        warnings.push(`${SIDES[a]} og ${lower(SIDES[b])} står begge på GPIO${cfg[a].gpio}. De må ha hver sin pinne.`);
+  for (const side of sides) {
+    const gpio = cfg[side].gpio, pin = pinOf(gpio), name = lower(SIDES[side]);
+    if (pin === null) { warnings.push(`GPIO${gpio} (${name}) finnes ikke på stiftlisten.`); continue; }
+    if (gpio === 0 || gpio === 1) warnings.push(`GPIO${gpio} (${name}) er reservert for HAT-EEPROM. Velg en annen.`);
+    if (gpio === 2 || gpio === 3) warnings.push(`GPIO${gpio} (${name}) har fast pull-up for I2C. Velg helst en annen.`);
+    if (gpio === 14 || gpio === 15) warnings.push(`GPIO${gpio} (${name}) er seriellporten. Slå den av i raspi-config, eller velg en annen.`);
+    const signal = side === 'relay' ? 'IN' : 'signal';
     const gnd = nearestGnd(pin, Object.keys(used).map(Number));
-    used[pin] = { side, what: 'signal' };
+    used[pin] = { side, what: signal };
     used[gnd] = { side, what: 'GND' };
-    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]} ESC</b></td><td>Signal (ofte hvit/gul)</td><td>Pinne ${pin} (GPIO${gpio})</td></tr>`,
-              `<tr><td></td><td>GND (ofte svart/brun)</td><td>Pinne ${gnd} (GND)</td></tr>`,
-              `<tr><td></td><td>Retning</td><td>${cfg[side].reverse ? 'Snudd i programvare' : 'Normal'}</td></tr>`);
+    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]}</b></td><td>${side === 'relay' ? 'IN' : 'Signal (ofte hvit/gul)'}</td><td>Pinne ${pin} (GPIO${gpio})</td></tr>`,
+              `<tr><td></td><td>GND${side === 'relay' ? '' : ' (ofte svart/brun)'}</td><td>Pinne ${gnd} (GND)</td></tr>`);
+    if (side !== 'relay')
+      rows.push(`<tr><td></td><td>Retning</td><td>${cfg[side].reverse ? 'Snudd i programvare' : 'Normal'}</td></tr>`);
   }
 
-  document.getElementById('wires').innerHTML = '<tr><th>ESC</th><th>Ledning</th><th>Til Pi</th></tr>' + rows.join('');
+  document.getElementById('wires').innerHTML = '<tr><th>Til</th><th>Ledning</th><th>Til Pi</th></tr>' + rows.join('');
   document.getElementById('wire-warn').innerHTML = warnings.map(w => `<div class="warn">⚠ ${w}</div>`).join('');
 
   // 20 rows: label, odd pin, even pin, label.
@@ -419,11 +439,11 @@ async function showWiring() {
     const x = HEADER[p - 1], u = used[p];
     if (cls === 'pin') {
       const kind = { GND: 'gnd', '5V': 'p5', '3V3': 'p3' }[x] || '';
-      const on = u ? ' used ' + (u.what === 'signal' ? u.side : '') : '';
+      const on = u ? ' used ' + (u.what === 'GND' ? '' : u.side) : '';
       return `<div class="pin ${kind}${on}">${p}</div>`;
     }
     const name = typeof x === 'number' ? 'GPIO' + x : x;
-    return `<div class="${cls}${u ? ' used' : ''}">${u ? `${name} – ${SIDES[u.side].toLowerCase()} ${u.what}` : name}</div>`;
+    return `<div class="${cls}${u ? ' used' : ''}">${u ? `${name} – ${lower(SIDES[u.side])} ${u.what}` : name}</div>`;
   };
   let html = '';
   for (let p = 1; p <= 40; p += 2) html += cell(p, 'l') + cell(p, 'pin') + cell(p + 1, 'pin') + cell(p + 1, 'r');
