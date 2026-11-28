@@ -6,10 +6,10 @@
 <title>Båt</title>
 <style>
   :root { --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #6b7280; --line: #e3e6ea;
-          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --relay1: #9333ea; --relay2: #0d9488; --relay3: #db2777; --warn: #fef3c7; }
+          --accent: #2563eb; --fwd: #16a34a; --rev: #dc2626; --left: #2563eb; --right: #d97706; --relay1: #9333ea; --relay2: #0d9488; --relay3: #db2777; --gps: #65a30d; --warn: #fef3c7; }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111418; --card: #1a1e24; --text: #e8eaed; --muted: #9aa1ab; --line: #2a3038;
-            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --relay1: #c084fc; --relay2: #2dd4bf; --relay3: #f472b6; --warn: #422006; }
+            --accent: #60a5fa; --fwd: #4ade80; --rev: #f87171; --left: #60a5fa; --right: #fbbf24; --relay1: #c084fc; --relay2: #2dd4bf; --relay3: #f472b6; --gps: #a3e635; --warn: #422006; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
@@ -58,6 +58,7 @@
   .hat .t.used.relay1 { background: var(--relay1); }
   .hat .t.used.relay2 { background: var(--relay2); }
   .hat .t.used.relay3 { background: var(--relay3); }
+  .hat .t.used.gps { background: var(--gps); }
   .hat .t.used.gnd { background: var(--text); color: var(--bg); }
   .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--muted); }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
@@ -71,6 +72,10 @@
                     border-radius: 6px; cursor: pointer; white-space: nowrap; }
   #relays button { justify-self: start; }
   #cam-info { color: var(--muted); font-size: 13px; text-align: right; }
+  button.small { padding: 6px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  table.live { margin: 8px 0 16px; }
+  table.live td:first-child { color: var(--muted); width: 40%; }
+  table.live td:last-child { font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -106,7 +111,7 @@
   <section id="config" hidden>
     <form id="form" class="card">
       <div class="subtabs">
-        <button type="button" data-sub="drive" class="active">Styring</button><button type="button" data-sub="esc">ESC</button><button type="button" data-sub="cam">Kamera</button><button type="button" data-sub="relay">Relé</button>
+        <button type="button" data-sub="drive" class="active">Styring</button><button type="button" data-sub="esc">ESC</button><button type="button" data-sub="cam">Kamera</button><button type="button" data-sub="relay">Relé</button><button type="button" data-sub="gps">GPS</button>
       </div>
       <div data-sub="drive">
         <label><span>Fart<small>Throttle når en tast holdes (0–1)</small></span><input name="speed" type="number" min="0" max="1" step="0.05"></label>
@@ -144,6 +149,30 @@
         <label><span>GPIO<small>IN3 på reléet</small></span><input name="relay3.gpio" type="number" min="0" max="27"></label>
         <label><span>Aktivert<small>Av = holdes av og kan ikke skrus på, f.eks. når det som er koblet til er tatt av båten</small></span><input name="relay3.enabled" type="checkbox"></label>
       </div>
+      <div data-sub="gps" hidden>
+        <p class="note"><b>Matek M10Q-5883</b>: u-blox SAM-M10Q GNSS-mottaker (GPS, Galileo, BeiDou og GLONASS samtidig) og et QMC5883L-kompass på samme kort.
+          Den får 5 V, men signalene er 3,3 V. Pinnene finner du under Kobling. GPS-en sender NMEA på seriellporten, fra fabrikken med 9600 baud og 1 posisjon i sekundet.
+          Kompasset ligger på I2C-buss 1, adresse 0x0d. Slå på <i>Serial Port</i> (login shell: Nei, hardware: Ja) og <i>I2C</i> i <code>sudo raspi-config</code>.
+          Monter modulen med fri sikt mot himmelen og pila mot baugen, unna motorledninger og batteri.</p>
+        <h2>GPS</h2>
+        <label><span>Aktivert</span><input name="gps.enabled" type="checkbox"></label>
+        <label><span>Seriellport<small>UART0 på GPIO14/15</small></span><input name="gps.port" type="text"></label>
+        <label><span>Baudrate<small>9600 fra fabrikken. Bytt hvis en flykontroller har endret den.</small></span><select name="gps.baud">
+          <option>9600</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option>
+        </select></label>
+        <table id="gps-live" class="live"></table>
+        <h2>Kompass</h2>
+        <label><span>Aktivert</span><input name="compass.enabled" type="checkbox"></label>
+        <label><span>Misvisning (°)<small>Øst er positiv. Finn den for ditt område, f.eks. på magnetic-declination.com.</small></span><input name="compass.declination" type="number" min="-90" max="90" step="0.1"></label>
+        <label><span>Monteringsvinkel (°)<small>Fra pila på modulen til baugen, med klokka. Juster til kursen stemmer med et kjent kompass.</small></span><input name="compass.mount" type="number" min="0" max="359.9" step="0.1"></label>
+        <label><span>Speilvend<small>Huk av hvis kursen synker når båten svinger med klokka</small></span><input name="compass.mirror" type="checkbox"></label>
+        <label><span>Kalibrering X</span><input name="compass.cal_x" type="number" step="1"></label>
+        <label><span>Kalibrering Y</span><input name="compass.cal_y" type="number" step="1"></label>
+        <label><span>Kalibrering Z</span><input name="compass.cal_z" type="number" step="1"></label>
+        <p class="note">Kalibrering fjerner magnetfeltet fra båten selv (motorer, batteri). Gjør den med alt montert: trykk <i>Kalibrer</i>, snu båten sakte minst én hel runde, trykk <i>Ferdig</i> og så <i>Lagre</i>.</p>
+        <p><button type="button" id="cal" class="small">Kalibrer</button> <span id="cal-info" class="note"></span></p>
+        <table id="compass-live" class="live"></table>
+      </div>
       <button id="save" type="submit">Lagre</button><span id="saved"></span>
     </form>
   </section>
@@ -151,7 +180,7 @@
   <!-- Built from /config by showWiring(), so it always matches the saved GPIOs. -->
   <section id="wiring" hidden>
     <div class="card">
-      <h2>Ledninger fra ESC-er og reléer til Pi</h2>
+      <h2>Ledninger fra ESC-er, reléer og GPS til Pi</h2>
       <p class="note">Hentet fra lagret konfigurasjon. Endrer du GPIO under Konfigurasjon, oppdateres denne siden.</p>
       <table id="wires"></table>
       <div id="wire-warn"></div>
@@ -175,6 +204,7 @@
         <li><b>Motor:</b> de tre faseledningene går til ESC-en i vilkårlig rekkefølge. Går motoren feil vei, bytt to av dem eller huk av <i>Snu retning</i>.</li>
         <li><b>Venstre motor</b> er babord, altså venstre når du står bak båten og ser forover.</li>
         <li>Hold signalledningen kort, og tvinn den gjerne sammen med GND.</li>
+        <li><b>GPS (M10Q-5883):</b> TX og RX krysses (TX → RXD, RX → TXD). Modulen får 5 V, men signalene er 3,3 V, så ingen nivåomformer. Slå på i <code>sudo raspi-config</code> → Interface Options: <i>Serial Port</i> (login shell: Nei, hardware: Ja) og <i>I2C</i>: Ja. GPS-en er da <code>/dev/ttyAMA0</code>, og kompasset (QMC5883L) skal vises på 0x0d i <code>i2cdetect -y 1</code>. Monter den unna motorledninger og batteri, ellers forstyrres kompasset.</li>
       </ul>
     </div>
   </section>
@@ -317,8 +347,67 @@ form.onsubmit = async e => {
   }
   document.getElementById('saved').textContent = 'Lagrer…';
   await fetch('/config', { method: 'POST', body: JSON.stringify(cfg) });
-  document.getElementById('saved').textContent = 'Lagret, motorene, reléene og kameraet er startet på nytt';
+  document.getElementById('saved').textContent = 'Lagret, motorene, reléene, kameraet og sensorene er startet på nytt';
   loadConfig();
+};
+
+// Sensors: live readings from /sensors twice a second, only while the GPS sub-tab is visible.
+const gpsSub = form.querySelector('div[data-sub="gps"]');
+const fix = (v, d, unit = '') => v === null || v === undefined ? '–' : v.toFixed(d).replace('.', ',') + unit;
+const when = s => s.time === null ? 'Aldri' : `${new Date(s.time * 1000).toLocaleTimeString('nb-NO')}, for ${fix(s.age, 1)} s siden`;
+const DIRS = ['N', 'NØ', 'Ø', 'SØ', 'S', 'SV', 'V', 'NV'];
+
+function liveRows(s, rows, counter) {
+  if (!s.enabled) return '<tr><td>Status</td><td>Av</td></tr>';
+  return `<tr><td>Status</td><td>${s.error ? `<div class="warn">⚠ ${esc(s.error)}</div>` : 'OK'}</td></tr>`
+    + rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')
+    + `<tr><td>${counter}</td><td>${s.count}</td></tr><tr><td>Sist mottatt</td><td>${when(s)}</td></tr>`;
+}
+
+let cal = null;  // {x: [min, max], ...} while calibrating
+function showSensors({ gps: g, compass: c }) {
+  const pos = g.lat === null ? '–' : `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)} <a href="https://www.openstreetmap.org/?mlat=${g.lat}&mlon=${g.lon}#map=17/${g.lat}/${g.lon}" target="_blank" rel="noopener">kart</a>`;
+  document.getElementById('gps-live').innerHTML = liveRows(g, [
+    ['Fix', g.fix ?? '–'],
+    ['Satellitter', `${g.sats_used ?? '–'} i bruk, ${g.sats_view ?? '–'} synlige`],
+    ['Posisjon', pos],
+    ['Høyde over havet', fix(g.alt, 1, ' m')],
+    ['Fart', g.speed_kn === null ? '–' : `${fix(g.speed_kn, 1)} knop (${fix(g.speed_kn * 1.852, 1)} km/t)`],
+    ['Kurs over grunn', fix(g.course, 1, '°')],
+    ['HDOP<small> under 2 er bra</small>', fix(g.hdop, 1)],
+    ['GPS-tid (UTC)', g.utc ?? '–'],
+  ], 'Setninger mottatt');
+  document.getElementById('compass-live').innerHTML = liveRows(c, [
+    ['Kurs<small> magnetisk + misvisning</small>', c.heading === null ? '–' : `${fix(c.heading, 1, '°')} ${DIRS[Math.round(c.heading / 45) % 8]}`],
+    ['Rå X / Y / Z', c.x === null ? '–' : `${c.x} / ${c.y} / ${c.z}`],
+    ['Feltstyrke<small> jordens er ca. 50 µT</small>', fix(c.field_ut, 1, ' µT') + (c.overflow ? ' <b>overstyrt, for sterkt felt</b>' : '')],
+  ], 'Avlesninger');
+  if (cal && c.x !== null) {
+    for (const k of ['x', 'y', 'z']) cal[k] = [Math.min(cal[k][0], c[k]), Math.max(cal[k][1], c[k])];
+    document.getElementById('cal-info').textContent = 'Spenn X/Y/Z: ' + ['x', 'y', 'z'].map(k => cal[k][1] - cal[k][0]).join(' / ');
+  }
+}
+
+setInterval(async () => {
+  if (tab !== 'config' || gpsSub.hidden || document.hidden) return;
+  try { showSensors(await (await fetch('/sensors')).json()); } catch {}
+}, 500);
+
+document.getElementById('cal').onclick = e => {
+  const info = document.getElementById('cal-info');
+  if (!cal) {
+    cal = { x: [Infinity, -Infinity], y: [Infinity, -Infinity], z: [Infinity, -Infinity] };
+    e.target.textContent = 'Ferdig';
+    info.textContent = 'Snu båten sakte rundt …';
+    return;
+  }
+  e.target.textContent = 'Kalibrer';
+  if (cal.x[0] === Infinity) info.textContent = 'Ingen avlesninger fra kompasset, ingenting endret.';
+  else {
+    for (const k of ['x', 'y', 'z']) form.elements['compass.cal_' + k].value = Math.round((cal[k][0] + cal[k][1]) / 2);
+    info.textContent = 'Nye verdier fylt inn. Trykk Lagre.';
+  }
+  cal = null;
 };
 
 // Camera: H.264 in fragmented MP4 from /video, played through MediaSource. To save 4G data the
@@ -470,8 +559,8 @@ async function showWiring() {
     const gpio = cfg[side].gpio, t = termOf(gpio), name = lower(SIDES[side]);
     if (t === null) { warnings.push(`GPIO${gpio} (${name}) finnes ikke på hatten.`); continue; }
     if (gpio === 0 || gpio === 1) warnings.push(`GPIO${gpio} (${name}) er reservert for HAT-EEPROM. Velg en annen.`);
-    if (gpio === 2 || gpio === 3) warnings.push(`GPIO${gpio} (${name}) har fast pull-up for I2C. Velg helst en annen.`);
-    if (gpio === 14 || gpio === 15) warnings.push(`GPIO${gpio} (${name}) er seriellporten. Slå den av i raspi-config, eller velg en annen.`);
+    if (cfg.gps.enabled && [14, 15].includes(gpio)) warnings.push(`GPIO${gpio} (${name}) er opptatt av GPS-en (seriellporten). Velg en annen.`);
+    if (cfg.compass.enabled && [2, 3].includes(gpio)) warnings.push(`GPIO${gpio} (${name}) er opptatt av kompasset (I2C). Velg en annen.`);
     const relay = RELAYS.includes(side), signal = relay ? 'IN' + side.slice(5) : 'signal';
     const gnd = nearestGnd(t, Object.keys(used).map(Number));
     used[t] = { side, what: signal };
@@ -483,8 +572,19 @@ async function showWiring() {
       rows.push(`<tr><td></td><td>Retning</td><td>${cfg[side].reverse ? 'Snudd i programvare' : 'Normal'}</td></tr>`);
   }
 
+  // GPS + kompass bruker fast UART0 og I2C1, så pinnene står ikke i config. +5V på R4 (30) ligger ved SDA/SCL.
+  SIDES.gps = 'GPS (M10Q-5883)';
+  const gpsOn = cfg.gps.enabled || cfg.compass.enabled;
+  const gps = !gpsOn ? [] : [['5V', 30], ['GND', nearestGnd(30, Object.keys(used).map(Number))],
+               ...(cfg.gps.enabled ? [['TX', termOf(15)], ['RX', termOf(14)]] : []),
+               ...(cfg.compass.enabled ? [['SDA', termOf(2)], ['SCL', termOf(3)]] : [])];
+  for (const [what, t] of gps) {
+    used[t] = { side: 'gps', what };
+    rows.push(`<tr><td>${what === '5V' ? `<b style="color: var(--gps)">${SIDES.gps}</b>` : ''}</td><td>${what}</td><td>${label(HAT[t])}${PRINTED[HAT[t]] ? ` (GPIO${HAT[t]})` : ''}, rad ${rowOf(t)}</td></tr>`);
+  }
+
   document.getElementById('wires').innerHTML = '<tr><th>Til</th><th>Ledning</th><th>Til Pi</th></tr>' + rows.join('');
-  document.getElementById('legend').innerHTML = shown.map(s => `<span><i style="background: var(--${s})"></i>${SIDES[s]}</span>`).join('')
+  document.getElementById('legend').innerHTML = [...shown, ...(gpsOn ? ['gps'] : [])].map(s => `<span><i style="background: var(--${s})"></i>${SIDES[s]}</span>`).join('')
     + '<span><i style="background: var(--text)"></i>GND i bruk</span>';
   document.getElementById('wire-warn').innerHTML = warnings.map(w => `<div class="warn">⚠ ${w}</div>`).join('');
 

@@ -12,6 +12,7 @@ Serves index.html (tabs: Styring / Konfigurasjon / Kobling) and a tiny JSON API:
     GET  /camera         camera status
     POST /camera         {"on": true/false}: off = no video over 4G until it's turned on again
     GET  /video          H.264 in fragmented MP4, endless, for MediaSource. 409 when the camera is off
+    GET  /sensors        {"gps": ..., "compass": ...}: latest readings, count and time of the last
 The GUI posts /drive 10 times/s. If that stops for TIMEOUT seconds, the motors stop.
 Connections are kept alive (HTTP/1.1): over 4G, a new TCP connection for every /drive costs data.
 """
@@ -28,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from boat import Boat, clean_config, load_config, save_config
 from camera import Camera, codec_of
+from gps import Compass, Gps
 
 TIMEOUT = 0.5
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
@@ -35,6 +37,7 @@ log = logging.getLogger("app")
 
 boat = None
 camera = None
+gps = compass = None
 boat_lock = threading.Lock()
 last_drive = 0.0  # time of the last /drive, 0 = stopped by watchdog
 
@@ -51,13 +54,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(boat.config)
         elif self.path == "/camera":
             self.reply_json(camera.status())
+        elif self.path == "/sensors":
+            self.reply_json({"gps": gps.status(), "compass": compass.status()})
         elif self.path == "/video":
             self.stream_video()
         else:
             self.send_error(404)
 
     def do_POST(self):
-        global boat, last_drive
+        global boat, last_drive, gps, compass
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or "{}")
         with boat_lock:
             if self.path == "/drive":
@@ -85,6 +90,9 @@ class Handler(BaseHTTPRequestHandler):
                 boat = Boat(cfg)
                 last_drive = 0.0
                 camera.configure(cfg["camera"])
+                gps.close()
+                compass.close()
+                gps, compass = Gps(cfg["gps"]), Compass(cfg["compass"])
                 self.reply_json(cfg)
             else:
                 self.send_error(404)
@@ -164,7 +172,7 @@ def watchdog():
 
 
 def main():
-    global boat, camera
+    global boat, camera, gps, compass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="::", help="default: all interfaces")
     parser.add_argument("--port", type=int, default=8000)
@@ -175,6 +183,7 @@ def main():
 
     boat = Boat(load_config())
     camera = Camera(boat.config["camera"])
+    gps, compass = Gps(boat.config["gps"]), Compass(boat.config["compass"])
     threading.Thread(target=watchdog, daemon=True).start()
     Server.address_family = socket.AF_INET6 if ":" in args.host else socket.AF_INET
     server = Server((args.host, args.port), Handler)
@@ -185,6 +194,8 @@ def main():
         pass
     finally:
         camera.close()
+        gps.close()
+        compass.close()
         boat.close()
 
 

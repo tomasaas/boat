@@ -11,6 +11,7 @@ import os
 
 from camera import RESOLUTIONS, max_fps
 from dshot import SIMULATED, Esc
+from gps import BAUDS
 
 try:
     from gpiozero import OutputDevice  # preinstalled on Raspberry Pi OS
@@ -35,6 +36,11 @@ DEFAULT_CONFIG = {
     # on: off = no video over 4G. height: a key of RESOLUTIONS. The bitrate follows from height
     # and fps (camera.kbps). device: "" = the first USB camera.
     "camera": {"on": True, "height": 480, "fps": 15, "device": ""},
+    # Matek M10Q-5883: GNSS on UART0 (fixed pins GPIO14/15), NMEA at 9600 baud from the factory.
+    "gps": {"enabled": True, "port": "/dev/ttyAMA0", "baud": 9600},
+    # Its QMC5883L on I2C bus 1. declination: east positive. mount: from the arrow on the module to the
+    # bow, clockwise. mirror: heading turns the wrong way. cal_*: hard-iron offsets in raw counts (Kalibrer).
+    "compass": {"enabled": True, "declination": 0.0, "mount": 0.0, "mirror": False, "cal_x": 0, "cal_y": 0, "cal_z": 0},
 }
 
 
@@ -72,6 +78,21 @@ def clean_config(cfg):
                 "height": height,
                 "fps": max(1, min(max_fps(height), int(c.get("fps", d["fps"])))),
                 "device": str(c.get("device", d["device"])).strip()}
+
+    def gps():
+        g, d = cfg.get("gps", {}), DEFAULT_CONFIG["gps"]
+        port, baud = str(g.get("port", d["port"])).strip(), int(g.get("baud", d["baud"]))
+        return {"enabled": bool(g.get("enabled", d["enabled"])),
+                "port": port if port.startswith("/dev/") else d["port"],
+                "baud": baud if baud in BAUDS else d["baud"]}
+
+    def compass():
+        c, d = cfg.get("compass", {}), DEFAULT_CONFIG["compass"]
+        return {"enabled": bool(c.get("enabled", d["enabled"])),
+                "declination": max(-90.0, min(90.0, float(c.get("declination", d["declination"])))),
+                "mount": float(c.get("mount", d["mount"])) % 360,
+                "mirror": bool(c.get("mirror", d["mirror"])),
+                **{k: int(c.get(k, d[k])) for k in ("cal_x", "cal_y", "cal_z")}}
     return {
         "speed": max(0.0, min(1.0, float(cfg.get("speed", DEFAULT_CONFIG["speed"])))),
         "turn": max(0.0, min(1.0, float(cfg.get("turn", DEFAULT_CONFIG["turn"])))),
@@ -80,6 +101,8 @@ def clean_config(cfg):
         "right": side("right"),
         **{key: relay(key) for key in RELAYS},
         "camera": camera(),
+        "gps": gps(),
+        "compass": compass(),
     }
 
 

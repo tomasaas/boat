@@ -11,7 +11,8 @@ make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg 
 - **Styring:** hold piltastene eller WASD (begge virker samtidig). Slipp = stopp.
 - **Kamera:** øverst på Styring. *Skru av kamera* stopper videoen helt til du skrur den på igjen (huskes etter omstart).
 - **Reléer:** tre stykker. Hvert aktiverte relé får sin knapp på Styring. Et deaktivert relé vises ikke der, holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
-- **Konfigurasjon:** underfanene Styring, ESC, Kamera og Relé, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, og kameraets oppløsning og fps. Lagres i `config.json`.
+- **Konfigurasjon:** underfanene Styring, ESC, Kamera, Relé og GPS, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, kameraets oppløsning og fps, og GPS og kompass. Lagres i `config.json`.
+- **Sensorer:** hver sensor får sin egen underfane under Konfigurasjon, med info, innstillinger og live avlesninger (teller og tidspunkt for siste avlesning). Nå: *GPS* (Matek M10Q-5883, GPS + kompass).
 
 Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og logikk virker, men ingen signaler sendes.
 
@@ -24,6 +25,7 @@ Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og log
 | `index.html` | GUI-en (fanene Styring, Konfigurasjon og Kobling). |
 | `boat.py` | Båten: to motorer og differensialstyring (`mix`). |
 | `camera.py` | Kameraet: ffmpeg, H.264-video til alle som ser på, og vaktene for CPU og temperatur. |
+| `gps.py` | GPS og kompass (Matek M10Q-5883): leser NMEA fra seriellporten og QMC5883L over I2C. |
 | `dshot.py` | Én ESC: DShot-frames, telemetri og sendetråd. |
 | `dshot_pio.c` | PIO-programmet som lager selve signalet (eneste C-kode). |
 | `Makefile` | Henter Raspberry Pi sitt `piolib`, bygger `libdshot.so`, og `make install` legger inn tjenesten. |
@@ -31,7 +33,7 @@ Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og log
 
 ## Oppsett
 
-**Kobling:** se fanen *Kobling* i GUI-en. Den viser klemmene på skrueterminal-hatten (52Pi EP-0129, IOx = GPIOx) for GPIO-ene i `config.json`. Standard: ESC-signal → IO18 (venstre) og IO19 (høyre), og GND på ESC → hvilken som helst GND-klemme (alle er felles). 3,3 V-signal er nok.
+**Kobling:** se fanen *Kobling* i GUI-en. Den viser klemmene på skrueterminal-hatten (52Pi EP-0129, IOx = GPIOx) for GPIO-ene i `config.json`. Standard: ESC-signal → IO18 (venstre) og IO19 (høyre), og GND på ESC → hvilken som helst GND-klemme (alle er felles). 3,3 V-signal er nok. GPS-en har faste pinner, se [GPS og kompass](#gps-og-kompass).
 
 **Pi 5:** Raspberry Pi OS Bookworm, oppdatert (`sudo apt update && sudo apt full-upgrade`). `ls -l /dev/pio0` må finnes. Hvis eieren er `root root`, legg til `SUBSYSTEM=="*-pio", GROUP="gpio", MODE="0660"` i `/etc/udev/rules.d/99-com.rules` og start på nytt.
 
@@ -80,6 +82,32 @@ Det går bare video over nettet når den faktisk vises:
 - **Over 80 °C** faller videoen tilbake til 480p til Pi-en er under 70 °C. Pi 5 struper selv fra 85 °C. Bruk aktiv kjøler hvis Pi-en sitter i en lukket boks.
 
 **Feilsøking:** `ls /dev/v4l/by-id` viser kameraet. `v4l2-ctl --list-formats-ext` (pakken `v4l-utils`) viser modusene. Uten kamera viser GUI-en ffmpegs testbilde («Testbilde»), og uten `ffmpeg` står det «ffmpeg mangler på Pi-en». Fps, temperatur og advarsler står også i `journalctl -u boat -f`.
+
+## GPS og kompass
+
+Matek M10Q-5883 er en u-blox SAM-M10Q GNSS-mottaker (GPS, Galileo, BeiDou og GLONASS) og et QMC5883L-kompass på samme kort. Den får 5 V, men signalene er 3,3 V, så du trenger ingen nivåomformer.
+
+| GPS | Hatten |
+|---|---|
+| 5V | +5V |
+| GND | GND |
+| TX | RXD (GPIO15) |
+| RX | TXD (GPIO14) |
+| SDA | SDA (GPIO2) |
+| SCL | SCL (GPIO3) |
+
+**Oppsett, én gang:** `sudo raspi-config` → Interface Options → *Serial Port* (login shell: Nei, hardware: Ja) og *I2C*: Ja. Start Pi-en på nytt. Brukeren må være i gruppene `dialout` og `i2c` (standardbrukeren er det). Sjekk at alt virker:
+- `ls /dev/ttyAMA0` viser at GPS-porten finnes.
+- `i2cdetect -y 1` (pakken `i2c-tools`) skal vise `0d`.
+
+**GPS:** sender NMEA med 9600 baud og 1 posisjon i sekundet fra fabrikken. Har en flykontroller endret baudraten, velger du den riktige under Konfigurasjon → GPS. Første fix kan ta et halvt minutt eller mer under åpen himmel.
+
+**Kompass:** gir kurs i forhold til magnetisk nord, pluss misvisningen du legger inn. Modulen har ingen tiltsensor, så kursen stemmer bare når den ligger vannrett.
+- *Monteringsvinkel:* vinkelen fra pila på modulen til baugen, med klokka.
+- *Speilvend:* huk av hvis kursen synker når båten svinger med klokka.
+- *Kalibrer:* gjør det med alt montert. Snu båten sakte minst én hel runde, trykk *Ferdig* og så *Lagre*. Kalibreringen fjerner faste magnetfelt fra båten (hard iron).
+
+Underfanen viser live avlesninger to ganger i sekundet mens den er åpen: fix, satellitter, posisjon (med kartlenke), høyde, fart, kurs over grunn, HDOP, GPS-tid, kompasskurs, råverdier og feltstyrke. Den viser også antall avlesninger og når den siste kom. Feil står i klartekst, for eksempel at porten mangler, at det ikke kommer tegn, eller at baudraten er feil.
 
 ## Feilsøking
 
@@ -160,6 +188,13 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `camera.height` | 480, 720, 1080 eller 1440. |
 | `camera.fps` | 1–30, men maks `max_fps(height)` (15 i 1440p). |
 | `camera.device` | Tom = første USB-kamera, ellers f.eks. `/dev/video0`. |
+| `gps.enabled`, `compass.enabled` | `false` = leses ikke, og pinnene er ledige under Kobling. |
+| `gps.port` | Standard `/dev/ttyAMA0` (UART0). Må begynne med `/dev/`. |
+| `gps.baud` | 9600 (fabrikk), 38400, 57600, 115200 eller 230400. |
+| `compass.declination` | Misvisning i grader, øst positiv. |
+| `compass.mount` | Fra pila på modulen til baugen, med klokka, 0–360. |
+| `compass.mirror` | Snur kursretningen. |
+| `compass.cal_x`, `cal_y`, `cal_z` | Hard-iron-offset i råverdier, fra *Kalibrer*. |
 
 `load_config()`, `save_config(cfg)` og `clean_config(cfg)` (fyller inn standardverdier og retter typer).
 
@@ -173,9 +208,24 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `POST /relay` | `{"relay": "relay1".."relay3", "on": true/false}` → `Boat.status()`, som har `relays` (`name`, `enabled`, `on`). 409 hvis deaktivert. |
 | `GET /camera` | Kamerastatus: `on`, `running`, `viewers`, `width`, `height`, `fps`, `actual_fps`, `kbps` (bitraten nå), `temp`, `degraded` (grunn til nedsatt video), `max_fps`. |
 | `POST /camera` | `{"on": true/false}`. Lagres i `config.json`. |
+| `GET /sensors` | `{"gps": {...}, "compass": {...}}`. Begge har `enabled`, `error`, `count` (antall avlesninger), `time` (Unix-tid for siste) og `age` (sekunder siden). GPS: `fix`, `lat`, `lon`, `alt`, `sats_used`, `sats_view`, `hdop`, `speed_kn`, `course`, `utc`. Kompass: `x`, `y`, `z` (rå), `heading`, `field_ut`, `overflow`. |
 | `GET /video` | Video til nettleseren: H.264 i fragmentert MP4, uendelig. `X-Codec` er codec-strengen til MediaSource. 409 når kameraet er av, 503 uten ffmpeg. |
 
 `python app.py --host :: --port 8000 --debug` (standard `--host ::` = alle nettverkskort; `--host 127.0.0.1` = bare Pi-en selv)
+
+### `gps.py`
+
+`Gps(config["gps"])` og `Compass(config["compass"])`. Hver leser i sin egen tråd og prøver å åpne enheten på nytt hvert 2. sekund hvis den mangler. Bare standardbiblioteket (termios, ioctl).
+
+| | |
+|---|---|
+| `.status() -> dict` | Som `GET /sensors`. |
+| `.close()` | Stopper tråden og lukker enheten. |
+| `parse_nmea(line) -> (navn, felt) \| None` | `None` hvis linja ikke er NMEA, eller sjekksummen er feil. |
+| `coord("4807.038", "N") -> 48.1173` | NMEA-koordinat → grader. Sør og vest blir negative. |
+| `heading(x, y, cfg) -> grader` | Råfelt → kurs med kalibrering, monteringsvinkel og misvisning. |
+
+`python gps.py` sjekker parseren.
 
 ### `dshot_pio.c`
 | | |
