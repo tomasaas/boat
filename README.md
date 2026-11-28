@@ -10,7 +10,7 @@ make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg 
 
 - **Styring:** hold piltastene eller WASD (begge virker samtidig). Slipp = stopp.
 - **Kamera:** øverst på Styring. *Skru av kamera* stopper videoen helt til du skrur den på igjen (huskes etter omstart).
-- **Reléer:** tre stykker, med hver sin knapp på Styring. Et deaktivert relé holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
+- **Reléer:** tre stykker. Hvert aktiverte relé får sin knapp på Styring. Et deaktivert relé vises ikke der, holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
 - **Konfigurasjon:** underfanene Styring, ESC, Kamera og Relé, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, og kameraets oppløsning og fps. Lagres i `config.json`.
 
 Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og logikk virker, men ingen signaler sendes.
@@ -31,7 +31,7 @@ Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og log
 
 ## Oppsett
 
-**Kobling:** se fanen *Kobling* i GUI-en. Den viser pinnene for GPIO-ene i `config.json`. Standard: ESC-signal → GPIO18 (venstre) og GPIO19 (høyre), og GND på ESC → GND på Pi. 3,3 V-signal er nok.
+**Kobling:** se fanen *Kobling* i GUI-en. Den viser klemmene på skrueterminal-hatten (52Pi EP-0129, IOx = GPIOx) for GPIO-ene i `config.json`. Standard: ESC-signal → IO18 (venstre) og IO19 (høyre), og GND på ESC → hvilken som helst GND-klemme (alle er felles). 3,3 V-signal er nok.
 
 **Pi 5:** Raspberry Pi OS Bookworm, oppdatert (`sudo apt update && sudo apt full-upgrade`). `ls -l /dev/pio0` må finnes. Hvis eieren er `root root`, legg til `SUBSYSTEM=="*-pio", GROUP="gpio", MODE="0660"` i `/etc/udev/rules.d/99-com.rules` og start på nytt.
 

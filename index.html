@@ -45,22 +45,20 @@
   th { color: var(--muted); font-weight: normal; font-size: 13px; }
   .warn { background: var(--warn); border-radius: 6px; padding: 8px 10px; margin-top: 10px; font-size: 14px; }
   .note { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
-  .gpio { display: grid; grid-template-columns: 1fr 26px 26px 1fr; gap: 3px 6px; align-items: center; font-size: 12px; }
-  .gpio .l { text-align: right; }
-  .gpio .l, .gpio .r { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .gpio .pin { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 10px;
-               border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
-  .gpio .pin.p5 { border-color: var(--rev); }
-  .gpio .pin.p3 { border-color: var(--right); }
-  .gpio .pin.gnd { border-color: var(--text); }
-  .gpio .used { color: var(--text); font-weight: 600; }
-  .gpio .pin.used { color: #fff; border-color: transparent; }
-  .gpio .pin.used.left { background: var(--left); }
-  .gpio .pin.used.right { background: var(--right); }
-  .gpio .pin.used.relay1 { background: var(--relay1); }
-  .gpio .pin.used.relay2 { background: var(--relay2); }
-  .gpio .pin.used.relay3 { background: var(--relay3); }
-  .gpio .pin.used.gnd { background: var(--text); color: var(--bg); }
+  .hat { display: grid; grid-template-columns: auto repeat(10, 1fr); gap: 4px; align-items: center; font-size: 11px; }
+  .hat .row { color: var(--muted); padding-right: 2px; }
+  .hat .t { min-width: 0; padding: 6px 0; border-radius: 6px; text-align: center; overflow: hidden; text-overflow: ellipsis;
+            border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hat .t.p5 { border-color: var(--rev); }
+  .hat .t.p3 { border-color: var(--right); }
+  .hat .t.gnd { border-color: var(--text); }
+  .hat .t.used { color: #fff; font-weight: 600; border-color: transparent; }
+  .hat .t.used.left { background: var(--left); }
+  .hat .t.used.right { background: var(--right); }
+  .hat .t.used.relay1 { background: var(--relay1); }
+  .hat .t.used.relay2 { background: var(--relay2); }
+  .hat .t.used.relay3 { background: var(--relay3); }
+  .hat .t.used.gnd { background: var(--text); color: var(--bg); }
   .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--muted); }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
   ul { margin: 0; padding-left: 20px; }
@@ -159,9 +157,9 @@
       <div id="wire-warn"></div>
     </div>
     <div class="card">
-      <h2>Stiftlisten (40 pinner)</h2>
-      <p class="note">Sett ovenfra med USB-portene ned: stiftlisten er på høyre kant, og pinne 1 (firkantet loddepunkt) er øverst til venstre.</p>
-      <div id="header" class="gpio"></div>
+      <h2>Skrueterminal-hatten (52Pi EP-0129)</h2>
+      <p class="note">Radene R1–R4 slik de er trykt på hatten. IOx = GPIOx (BCM). Alle GND-klemmer er felles.</p>
+      <div id="header" class="hat"></div>
       <div class="legend" id="legend">
         <span><i style="background: var(--left)"></i>Venstre ESC</span>
         <span><i style="background: var(--right)"></i>Høyre ESC</span>
@@ -232,17 +230,15 @@ let relays = {}, relaysShown = '';
 function showRelays(r) {
   relays = r;
   const el = document.getElementById('relays');
-  const names = JSON.stringify(Object.values(r).map(x => x.name));
-  if (names !== relaysShown) {  // rebuild only when renamed, so a click isn't lost
+  const active = Object.entries(r).filter(([, x]) => x.enabled);  // disabled relays can't be switched, so they aren't shown
+  const names = JSON.stringify(active.map(([k, x]) => k + x.name));
+  if (names !== relaysShown) {  // rebuild only when renamed or (de)activated, so a click isn't lost
     relaysShown = names;
-    el.innerHTML = Object.entries(r).map(([k, x]) =>
+    el.innerHTML = active.map(([k, x]) =>
       `<div class="motor"><b>${esc(x.name)}</b><button data-relay="${k}"></button></div>`).join('');
   }
-  for (const b of el.querySelectorAll('button')) {
-    const x = r[b.dataset.relay];
-    b.disabled = !x.enabled;
-    b.textContent = !x.enabled ? 'Deaktivert' : x.on ? 'På – skru av' : 'Av – skru på';
-  }
+  for (const b of el.querySelectorAll('button'))
+    b.textContent = r[b.dataset.relay].on ? 'På – skru av' : 'Av – skru på';
 }
 document.getElementById('relays').onclick = e => {
   const k = e.target.dataset.relay;
@@ -434,26 +430,32 @@ function showCam() {
   document.getElementById('cam-warn').innerHTML = cam.degraded ? `<div class="warn">⚠ ${cam.degraded}</div>` : '';
 }
 
-// Wiring guide. HEADER[i] is physical pin i+1: a number is a GPIO (BCM), a string is power/ground.
-const HEADER = ['3V3', '5V', 2, '5V', 3, 'GND', 4, 14, 'GND', 15, 17, 18, 27, 'GND', 22, 23, '3V3', 24, 10, 'GND',
-                9, 25, 11, 8, 'GND', 7, 0, 1, 5, 'GND', 6, 12, 13, 'GND', 19, 16, 26, 20, 'GND', 21];
+// Wiring guide for the 52Pi GPIO Screw Terminal Hat. HAT[i] is terminal i: row i/10 (R1-R4 top down), column i%10
+// left to right. A number is a GPIO (BCM, printed as IOx), a string is power/ground.
+const HAT = ['+3V3', 'GND', 17, 18, 10, 9, 11, 8, 7, 'GND',
+             '+3V3', 'GND', 14, 15, 24, 25, 5, 6, 16, 'GND',
+             '+5V', 'GND', 23, 22, 0, 1, 12, 20, 19, 'GND',
+             '+5V', 'GND', 2, 3, 4, 27, 21, 13, 26, 'GND'];
+const PRINTED = { 10: 'MOSI', 9: 'MISO', 11: 'SCLK', 8: 'CE0', 7: 'CE1', 14: 'TXD', 15: 'RXD', 2: 'SDA', 3: 'SCL', 0: 'IDSD', 1: 'IDSC' };
 const RELAYS = ['relay1', 'relay2', 'relay3'];
 
 const lower = s => s[0].toLowerCase() + s.slice(1);  // 'Venstre ESC' -> 'venstre ESC'
-const pinOf = gpio => { const i = HEADER.indexOf(gpio); return i < 0 ? null : i + 1; };
+const label = x => typeof x === 'number' ? PRINTED[x] || 'IO' + x : x;  // text printed on the terminal
+const rowOf = t => 'R' + (Math.floor(t / 10) + 1);
+const termOf = gpio => { const i = HAT.indexOf(gpio); return i < 0 ? null : i; };
 
-// The GND pin physically closest to `pin` that isn't already taken.
-function nearestGnd(pin, taken) {
-  const pos = p => [Math.ceil(p / 2), p % 2];
-  const [r, c] = pos(pin);
-  const dist = p => { const [r2, c2] = pos(p); return (r - r2) ** 2 + (c - c2) ** 2; };
-  const gnds = HEADER.map((x, i) => i + 1).filter(p => HEADER[p - 1] === 'GND' && !taken.includes(p));
+// The GND terminal physically closest to `t` that isn't already taken (all GNDs are common; this just spreads the wires).
+function nearestGnd(t, taken) {
+  const pos = i => [Math.floor(i / 10), i % 10];
+  const [r, c] = pos(t);
+  const dist = i => { const [r2, c2] = pos(i); return (r - r2) ** 2 + (c - c2) ** 2; };
+  const gnds = HAT.map((x, i) => i).filter(i => HAT[i] === 'GND' && !taken.includes(i));
   return gnds.sort((a, b) => dist(a) - dist(b))[0];
 }
 
 async function showWiring() {
   const cfg = await (await fetch('/config')).json();
-  const used = {};  // physical pin -> {side, what}
+  const used = {};  // terminal index -> {side, what}
   const rows = [], warnings = [];
   const SIDES = { left: 'Venstre ESC', right: 'Høyre ESC' };
   for (const k of RELAYS) SIDES[k] = esc(cfg[k].name);
@@ -465,17 +467,18 @@ async function showWiring() {
       if (cfg[a].gpio === cfg[b].gpio)
         warnings.push(`${SIDES[a]} og ${lower(SIDES[b])} står begge på GPIO${cfg[a].gpio}. De må ha hver sin pinne.`);
   for (const side of shown) {
-    const gpio = cfg[side].gpio, pin = pinOf(gpio), name = lower(SIDES[side]);
-    if (pin === null) { warnings.push(`GPIO${gpio} (${name}) finnes ikke på stiftlisten.`); continue; }
+    const gpio = cfg[side].gpio, t = termOf(gpio), name = lower(SIDES[side]);
+    if (t === null) { warnings.push(`GPIO${gpio} (${name}) finnes ikke på hatten.`); continue; }
     if (gpio === 0 || gpio === 1) warnings.push(`GPIO${gpio} (${name}) er reservert for HAT-EEPROM. Velg en annen.`);
     if (gpio === 2 || gpio === 3) warnings.push(`GPIO${gpio} (${name}) har fast pull-up for I2C. Velg helst en annen.`);
     if (gpio === 14 || gpio === 15) warnings.push(`GPIO${gpio} (${name}) er seriellporten. Slå den av i raspi-config, eller velg en annen.`);
     const relay = RELAYS.includes(side), signal = relay ? 'IN' + side.slice(5) : 'signal';
-    const gnd = nearestGnd(pin, Object.keys(used).map(Number));
-    used[pin] = { side, what: signal };
+    const gnd = nearestGnd(t, Object.keys(used).map(Number));
+    used[t] = { side, what: signal };
     used[gnd] = { side, what: 'GND' };
-    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]}</b></td><td>${relay ? signal : 'Signal (ofte hvit/gul)'}</td><td>Pinne ${pin} (GPIO${gpio})</td></tr>`,
-              `<tr><td></td><td>GND${relay ? '' : ' (ofte svart/brun)'}</td><td>Pinne ${gnd} (GND)</td></tr>`);
+    const term = label(gpio) + (PRINTED[gpio] ? ` (GPIO${gpio})` : '');
+    rows.push(`<tr><td><b style="color: var(--${side})">${SIDES[side]}</b></td><td>${relay ? signal : 'Signal (ofte hvit/gul)'}</td><td>${term}, rad ${rowOf(t)}</td></tr>`,
+              `<tr><td></td><td>GND${relay ? '' : ' (ofte svart/brun)'}</td><td>GND, rad ${rowOf(gnd)} (alle GND er felles)</td></tr>`);
     if (!relay)
       rows.push(`<tr><td></td><td>Retning</td><td>${cfg[side].reverse ? 'Snudd i programvare' : 'Normal'}</td></tr>`);
   }
@@ -485,19 +488,15 @@ async function showWiring() {
     + '<span><i style="background: var(--text)"></i>GND i bruk</span>';
   document.getElementById('wire-warn').innerHTML = warnings.map(w => `<div class="warn">⚠ ${w}</div>`).join('');
 
-  // 20 rows: label, odd pin, even pin, label.
-  const cell = (p, cls) => {
-    const x = HEADER[p - 1], u = used[p];
-    if (cls === 'pin') {
-      const kind = { GND: 'gnd', '5V': 'p5', '3V3': 'p3' }[x] || '';
-      const on = u ? ' used ' + (u.what === 'GND' ? '' : u.side) : '';
-      return `<div class="pin ${kind}${on}">${p}</div>`;
-    }
-    const name = typeof x === 'number' ? 'GPIO' + x : x;
-    return `<div class="${cls}${u ? ' used' : ''}">${u ? `${name} – ${lower(SIDES[u.side])} ${u.what}` : name}</div>`;
-  };
+  // 4 rows of 10 terminals, each row prefixed with its name.
   let html = '';
-  for (let p = 1; p <= 40; p += 2) html += cell(p, 'l') + cell(p, 'pin') + cell(p + 1, 'pin') + cell(p + 1, 'r');
+  HAT.forEach((x, i) => {
+    if (i % 10 === 0) html += `<div class="row">${rowOf(i)}</div>`;
+    const u = used[i], kind = { GND: 'gnd', '+5V': 'p5', '+3V3': 'p3' }[x] || '';
+    const on = u ? ' used ' + (u.what === 'GND' ? '' : u.side) : '';
+    const tip = typeof x === 'number' ? `GPIO${x}` : x;
+    html += `<div class="t ${kind}${on}" title="${tip}${u ? ` – ${lower(SIDES[u.side])} ${u.what}` : ''}">${label(x)}</div>`;
+  });
   document.getElementById('header').innerHTML = html;
 }
 </script>
