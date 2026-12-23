@@ -12,23 +12,45 @@
   },
   "relay1": {
     "gpio": 17,
-    "name": "Rel\u00e9 1",
+    "name": "LED",
     "enabled": true
   },
   "relay2": {
     "gpio": 22,
     "name": "Rel\u00e9 2",
-    "enabled": true
+    "enabled": false
   },
   "relay3": {
     "gpio": 20,
     "name": "Rel\u00e9 3",
-    "enabled": true
+    "enabled": false
   },
   "camera": {
-    "on": true,
+    "on": false,
     "height": 480,
-    "fps": 15,
+    "fps": 1,
     "device": ""
+  },
+  "ipcamera": {
+    "on": false,
+    "height": 1080,
+    "fps": 20,
+    "host": "192.168.1.102",
+    "user": "admin",
+    "password": ""
+  },
+  "gps": {
+    "enabled": true,
+    "port": "/dev/ttyAMA0",
+    "baud": 9600
+  },
+  "compass": {
+    "enabled": true,
+    "declination": 10.0,
+    "mount": 0.0,
+    "mirror": false,
+    "cal_x": 194,
+    "cal_y": 441,
+    "cal_z": 50
   }
 }

@@ -522,6 +522,7 @@ class Player {
       const queue = [];
       const pump = () => { if (!sb.updating && queue.length) sb.appendBuffer(queue.shift()); };
       sb.addEventListener('updateend', () => {
+        this.catchUp(sb);
         const b = sb.buffered;  // keep only the last few seconds in memory
         if (b.length && video.currentTime - b.start(0) > 10) sb.remove(0, video.currentTime - 5);
         else pump();
@@ -533,7 +534,6 @@ class Player {
         this.bytes += value.byteLength;
         queue.push(value);
         pump();
-        this.catchUp(sb);
       }
     } catch (e) {
       if (this.abort === abort) console.log(CAMS[this.key].name, 'video:', e.message);
@@ -541,12 +541,15 @@ class Player {
       if (this.abort === abort) { this.abort = null; this.clear(); }  // camTick connects again
     }
   }
-  // Live: jump to the newest frame when behind (at the start, slow 4G, skipped frames).
+  // Live: stay on the newest frame. A little behind = play faster, far behind = jump. If the next frame
+  // is late the picture just waits for it, which costs no delay afterwards.
   catchUp(sb) {
     const b = sb.buffered, video = this.video;
     if (!b.length) return;
-    const end = b.end(b.length - 1);
-    if (end - video.currentTime > 1) video.currentTime = Math.max(b.start(b.length - 1), end - 0.1);
+    const end = b.end(b.length - 1), frame = 1 / ((cams[this.key] || {}).fps || 15);
+    const late = end - video.currentTime - frame;   // 0 = the newest frame has just come up
+    if (late > 0.5 || video.currentTime < b.start(b.length - 1)) video.currentTime = Math.max(b.start(b.length - 1), end - frame);
+    video.playbackRate = late > 0.01 ? Math.min(3, 1.1 + late * 10) : 1;
     if (video.paused) video.play().catch(() => {});
   }
   stop() {
