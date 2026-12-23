@@ -9,7 +9,7 @@ make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg 
 Åpne deretter **http://\<pi-hostname\>.local:8000** i nettleseren på PC-en (f.eks. `http://raspberrypi.local:8000`), eller `http://<ip-til-pi>:8000`. Det virker likt over ethernetkabelen og over wifi, fordi appen lytter på alle nettverkskortene. Adressene står også i loggen: `journalctl -u boat -f`.
 
 - **Styring:** hold piltastene eller WASD (begge virker samtidig). Slipp = stopp.
-- **Kamera:** øverst på Styring. *Skru av kamera* stopper videoen helt til du skrur den på igjen (huskes etter omstart).
+- **Kamera:** øverst på Styring. Velg *USB*, *IP* eller *Begge* oppe til venstre i bildet. Prikken viser status (grønn = klar, gul = kobler til, rød = ingen kontakt, grå = av). Er det valgte kameraet borte, vises det andre. I *Begge* ligger det andre kameraet lite i hjørnet. Klikk på det for å bytte plass, og dobbeltklikk på bildet for fullskjerm. Hvert kamera har sin egen av/på-bryter under bildet. Av stopper videoen helt til du skrur den på igjen (huskes etter omstart).
 - **Reléer:** tre stykker. Hvert aktiverte relé får sin knapp på Styring. Et deaktivert relé vises ikke der, holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
 - **Konfigurasjon:** underfanene Styring, ESC, Kamera, Relé og GPS, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, kameraets oppløsning og fps, og GPS og kompass. Lagres i `config.json`.
 - **Sensorer:** hver sensor får sin egen underfane under Konfigurasjon, med info, innstillinger og live avlesninger (teller og tidspunkt for siste avlesning). Nå: *GPS* (Matek M10Q-5883, GPS + kompass).
