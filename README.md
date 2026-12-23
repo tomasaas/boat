@@ -1,6 +1,6 @@
 # boat
 
-Raspberry Pi 5 styrer to thrustere (AM32-ESC-er) med **bidirectional DShot600** rett fra GPIO. Styringen er differensiell, fra en web-GUI som Pi-en serverer på ethernet og wifi, og som du åpner i nettleseren på PC-en. Et USB-kamera vises live i GUI-en.
+Raspberry Pi 5 styrer to thrustere (AM32-ESC-er) med **bidirectional DShot600** rett fra GPIO. Styringen er differensiell, fra en web-GUI som Pi-en serverer på ethernet og wifi, og som du åpner i nettleseren på PC-en. Et USB-kamera og et IP-kamera gir video, hver for seg eller samtidig.
 
 ```
 make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg og starter appen ved oppstart
@@ -9,7 +9,7 @@ make install      # én gang, på Pi-en: bygger libdshot.so, installerer ffmpeg 
 Åpne deretter **http://\<pi-hostname\>.local:8000** i nettleseren på PC-en (f.eks. `http://raspberrypi.local:8000`), eller `http://<ip-til-pi>:8000`. Det virker likt over ethernetkabelen og over wifi, fordi appen lytter på alle nettverkskortene. Adressene står også i loggen: `journalctl -u boat -f`.
 
 - **Styring:** hold piltastene eller WASD (begge virker samtidig). Slipp = stopp.
-- **Kamera:** øverst på Styring. *Skru av kamera* stopper videoen helt til du skrur den på igjen (huskes etter omstart).
+- **Kamera:** øverst på Styring. Velg *USB*, *IP* eller *Begge* oppe til venstre i bildet. Prikken viser status (grønn = klar, gul = kobler til, rød = ingen kontakt, grå = av). Er det valgte kameraet borte, vises det andre. I *Begge* ligger det andre kameraet lite i hjørnet. Klikk på det for å bytte plass, og dobbeltklikk på bildet for fullskjerm. Hvert kamera har sin egen av/på-bryter under bildet. Av stopper videoen helt til du skrur den på igjen (huskes etter omstart).
 - **Reléer:** tre stykker. Hvert aktiverte relé får sin knapp på Styring. Et deaktivert relé vises ikke der, holdes av og kan ikke skrus på, så det som henger på det (f.eks. lyset) kan tas av båten trygt.
 - **Konfigurasjon:** underfanene Styring, ESC, Kamera, Relé og GPS, og én *Lagre* for alle: fart, svingstyrke, GPIO og retning per motor, navn, GPIO og aktivert per relé, kameraets oppløsning og fps, og GPS og kompass. Lagres i `config.json`.
 - **Sensorer:** hver sensor får sin egen underfane under Konfigurasjon, med info, innstillinger og live avlesninger (teller og tidspunkt for siste avlesning). Nå: *GPS* (Matek M10Q-5883, GPS + kompass).
@@ -25,6 +25,7 @@ Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og log
 | `index.html` | GUI-en (fanene Styring, Konfigurasjon og Kobling). |
 | `boat.py` | Båten: to motorer og differensialstyring (`mix`). |
 | `camera.py` | Kameraet: ffmpeg, H.264-video til alle som ser på, og vaktene for CPU og temperatur. |
+| `ipcamera.py` | IP-kameraet: RTSP over ethernet, med samme vakter som USB-kameraet. |
 | `gps.py` | GPS og kompass (Matek M10Q-5883): leser NMEA fra seriellporten og QMC5883L over I2C. |
 | `dshot.py` | Én ESC: DShot-frames, telemetri og sendetråd. |
 | `dshot_pio.c` | PIO-programmet som lager selve signalet (eneste C-kode). |
@@ -81,7 +82,32 @@ Det går bare video over nettet når den faktisk vises:
 - **Får Pi-en ikke med seg alle bildene og CPU-en er full**, settes oppløsningen ned ett hakk, og GUI-en sier fra. Er CPU-en ikke full, er det kameraet som sender for få bilder (ofte i lite lys), og da vises bare en melding.
 - **Over 80 °C** faller videoen tilbake til 480p til Pi-en er under 70 °C. Pi 5 struper selv fra 85 °C. Bruk aktiv kjøler hvis Pi-en sitter i en lukket boks.
 
-**Feilsøking:** `ls /dev/v4l/by-id` viser kameraet. `v4l2-ctl --list-formats-ext` (pakken `v4l-utils`) viser modusene. Uten kamera viser GUI-en ffmpegs testbilde («Testbilde»), og uten `ffmpeg` står det «ffmpeg mangler på Pi-en». Fps, temperatur og advarsler står også i `journalctl -u boat -f`.
+**Feilsøking:** `ls /dev/v4l/by-id` viser kameraet. `v4l2-ctl --list-formats-ext` (pakken `v4l-utils`) viser modusene. Uten USB-kamera viser GUI-en ffmpegs testbilde («Testbilde»), og uten `ffmpeg` står det «ffmpeg mangler på Pi-en». Fps, temperatur og advarsler står også i `journalctl -u boat -f`.
+
+## IP-kamera
+
+WGWK mini-IP-kamera, 3MP, i tillegg til USB-kameraet. De to er uavhengige: hver har sin `ffmpeg`, sin av/på-bryter og sine vakter. Ett, begge eller ingen kan være på eller tilkoblet, og de kan kobles til og fra når som helst. Mister IP-kameraet strøm eller kabel, kommer videoen tilbake av seg selv.
+
+**Kobling:** nettverkskabelen i ethernetporten på Pi-en, og 12 V DC (maks 3 W) i den runde pluggen. Pi-en gir ikke strøm gjennom nettverkskabelen.
+
+**Nettverk, én gang.** Fra fabrikken har slike kameraer som regel fast adresse `192.168.1.10`, bruker `admin` og blankt passord. Når kameraet står rett i Pi-en, trenger Pi-en en egen adresse på kabelen:
+
+```
+sudo nmcli con add type ethernet ifname eth0 con-name ipkamera connection.autoconnect-priority 10 \
+    ipv4.method manual ipv4.addresses 192.168.1.2/32 ipv4.routes "192.168.1.10/32" ipv6.method disabled
+sudo nmcli con up ipkamera
+```
+
+- Gjør dette over wifi. Ethernetporten går da til kameraet, og GUI-en åpnes over wifi eller 4G. Angre med `sudo nmcli con delete ipkamera`.
+- `/32` og ruten gjør at bare kameraets adresse går over kabelen, så det virker også om wifi-nettet er `192.168.1.x`. Kameraet får ingen vei ut på internett.
+- Står kameraet i en svitsj eller router sammen med Pi-en, trengs ikke dette. Da må bare Pi-en og kameraet være på samme nett.
+- Svarer det ikke, finn adressen med `sudo tcpdump -ni eth0 arp` (pakken `tcpdump`) mens du gir kameraet strøm. Adressen står etter `tell`. Bruk den i ruten over og i `ipcamera.host`.
+
+Test uten GUI: `ffprobe -rtsp_transport tcp "rtsp://192.168.1.10:554/user=admin&password=&channel=1&stream=1.sdp?"`
+
+**Video:** Kameraet sender to strømmer med 25 bilder/s, i H.264 eller H.265. `ffmpeg` koder dem om til H.264, så alle nettlesere kan vise dem og bitraten følger oppløsning og fps som for USB-kameraet. 448p bruker den lille strømmen (800×448) og koster lite CPU. 720p, 1080p og 1296p bruker hovedstrømmen (2304×1296), som koster mer CPU å dekode.
+
+**Begge samtidig** deler CPU og 4G. Blir CPU-en full, settes oppløsningen ned som ellers, og den går opp igjen når det andre kameraet stopper. Vises begge, brukes data for begge.
 
 ## GPS og kompass
 
@@ -188,6 +214,11 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `camera.height` | 480, 720, 1080 eller 1440. |
 | `camera.fps` | 1–30, men maks `max_fps(height)` (15 i 1440p). |
 | `camera.device` | Tom = første USB-kamera, ellers f.eks. `/dev/video0`. |
+| `ipcamera.on` | Som `camera.on`, men settes med `POST /ipcamera`. |
+| `ipcamera.height` | 448, 720, 1080 eller 1296. |
+| `ipcamera.fps` | 1–25, men maks 20 i 1296p. |
+| `ipcamera.host` | Kameraets adresse, standard `192.168.1.10`. `test` = testbilde, for å jobbe med GUI-en uten kameraet. |
+| `ipcamera.user`, `ipcamera.password` | Innlogging på kameraet, standard `admin` og blankt. |
 | `gps.enabled`, `compass.enabled` | `false` = leses ikke, og pinnene er ledige under Kobling. |
 | `gps.port` | Standard `/dev/ttyAMA0` (UART0). Må begynne med `/dev/`. |
 | `gps.baud` | 9600 (fabrikk), 38400, 57600, 115200 eller 230400. |
@@ -202,14 +233,15 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | | |
 |---|---|
 | `GET /` | GUI. |
-| `GET /config` | Konfigurasjon som JSON. |
-| `POST /config` | Lagrer og starter motorene på nytt. |
+| `GET /config` | Konfigurasjon som JSON, uten `ipcamera.password`. |
+| `POST /config` | Lagrer og starter motorene på nytt. Felt i `ipcamera` som ikke sendes, beholdes. |
 | `POST /drive` | `{"surge": -1..1, "yaw": -1..1}` → `Boat.status()`. Må sendes minst hvert 0,5 s. |
 | `POST /relay` | `{"relay": "relay1".."relay3", "on": true/false}` → `Boat.status()`, som har `relays` (`name`, `enabled`, `on`). 409 hvis deaktivert. |
-| `GET /camera` | Kamerastatus: `on`, `running`, `viewers`, `width`, `height`, `fps`, `actual_fps`, `kbps` (bitraten nå), `temp`, `degraded` (grunn til nedsatt video), `max_fps`. |
+| `GET /camera` | Kamerastatus: `on`, `running`, `viewers`, `width`, `height`, `fps`, `actual_fps`, `kbps` (bitraten nå), `temp`, `degraded` (grunn til nedsatt video), `max_fps` og `sizes` (per oppløsning), `connected` (kameraet er der), `simulated` (testbilde), `error` (grunn til at det ikke er video, eller `null`). |
 | `POST /camera` | `{"on": true/false}`. Lagres i `config.json`. |
 | `GET /sensors` | `{"gps": {...}, "compass": {...}}`. Begge har `enabled`, `error`, `count` (antall avlesninger), `time` (Unix-tid for siste) og `age` (sekunder siden). GPS: `fix`, `lat`, `lon`, `alt`, `sats_used`, `sats_view`, `hdop`, `speed_kn`, `course`, `utc`. Kompass: `x`, `y`, `z` (rå), `heading`, `field_ut`, `overflow`. |
 | `GET /video` | Video til nettleseren: H.264 i fragmentert MP4, uendelig. `X-Codec` er codec-strengen til MediaSource. 409 når kameraet er av, 503 uten ffmpeg. |
+| `GET /ipcamera`, `POST /ipcamera`, `GET /ipvideo` | Det samme som `/camera` og `/video`, for IP-kameraet. `/ipvideo` gir 503 med en gang når kameraet ikke er tilkoblet. |
 
 `python app.py --host :: --port 8000 --debug` (standard `--host ::` = alle nettverkskort; `--host 127.0.0.1` = bare Pi-en selv)
 
