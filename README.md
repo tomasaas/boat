@@ -58,7 +58,7 @@ Uten `libdshot.so` (f.eks. på Windows) kjører alt i **simulering**: GUI og log
 
 USB-kameraet kobles i en USB-port på Pi-en. `app.py` finner det selv (`/dev/v4l/by-id/…`), eller sett *Enhet* under Konfigurasjon, f.eks. `/dev/video0`. Brukeren må være i gruppa `video` (sjekk med `groups`; standardbrukeren er det).
 
-Pi 5 har ingen H.264-koder i maskinvare, så `ffmpeg` koder videoen i programvare. Kameraet sender MJPEG i 640×480, 1280×720, 1920×1080 og 2560×1440, med 15 eller 30 bilder/s. Nettleseren spiller H.264-videoen med Media Source Extensions (Chrome, Edge, Firefox). Forsinkelsen er ca. 0,5 s.
+Pi 5 har ingen H.264-koder i maskinvare, så `ffmpeg` koder videoen i programvare. Kameraet sender MJPEG i 640×480, 1280×720, 1920×1080 og 2560×1440, med 15 eller 30 bilder/s. Nettleseren spiller H.264-videoen med Media Source Extensions (Chrome, Edge, Firefox). Forsinkelsen er omtalt under *IP-kamera*.
 
 **Data over 4G.** Du velger oppløsning og fps, og bitraten følger av dem (`kbps()` i `camera.py`), så bildet holder seg skarpt uten justering. Bitraten er 450 kbit/s ved 480p 15 fps og vokser med piksler per sekund opphøyd i 0,75, fordi store bilder komprimeres bedre per piksel. Er bildet for grøtete eller for dyrt overalt, endrer du `BASE_KBPS`. Konfigurasjon viser GB per time for valget før du lagrer, og Styring viser hva som faktisk går.
 
@@ -90,22 +90,26 @@ WGWK mini-IP-kamera, 3MP, i tillegg til USB-kameraet. De to er uavhengige: hver 
 
 **Kobling:** nettverkskabelen i ethernetporten på Pi-en, og 12 V DC (maks 3 W) i den runde pluggen. Pi-en gir ikke strøm gjennom nettverkskabelen.
 
-**Nettverk, én gang.** Fra fabrikken har slike kameraer som regel fast adresse `192.168.1.10`, bruker `admin` og blankt passord. Når kameraet står rett i Pi-en, trenger Pi-en en egen adresse på kabelen:
+**Nettverk, én gang.** Bruker er `admin` og passordet er blankt. Adressen varierer fra kamera til kamera: vårt har `192.168.1.102`, andre har ofte `192.168.1.10`. Når kameraet står rett i Pi-en, trenger Pi-en en egen adresse på kabelen (bytt ut `192.168.1.102` hvis ditt har en annen):
 
 ```
 sudo nmcli con add type ethernet ifname eth0 con-name ipkamera connection.autoconnect-priority 10 \
-    ipv4.method manual ipv4.addresses 192.168.1.2/32 ipv4.routes "192.168.1.10/32" ipv6.method disabled
+    ipv4.method manual ipv4.addresses 192.168.1.2/32 ipv4.routes "192.168.1.102/32 src=192.168.1.2" ipv6.method disabled
 sudo nmcli con up ipkamera
 ```
 
 - Gjør dette over wifi. Ethernetporten går da til kameraet, og GUI-en åpnes over wifi eller 4G. Angre med `sudo nmcli con delete ipkamera`.
 - `/32` og ruten gjør at bare kameraets adresse går over kabelen, så det virker også om wifi-nettet er `192.168.1.x`. Kameraet får ingen vei ut på internett.
 - Står kameraet i en svitsj eller router sammen med Pi-en, trengs ikke dette. Da må bare Pi-en og kameraet være på samme nett.
-- Svarer det ikke, finn adressen med `sudo tcpdump -ni eth0 arp` (pakken `tcpdump`) mens du gir kameraet strøm. Adressen står etter `tell`. Bruk den i ruten over og i `ipcamera.host`.
+- Har ethernetporten allerede et oppsett du vil beholde, legg adressen og ruten til i det i stedet: `sudo nmcli con mod "Wired connection 1" +ipv4.addresses 192.168.1.2/32 +ipv4.routes "192.168.1.102/32 src=192.168.1.2"` og så `sudo nmcli device reapply eth0`.
+- Sett samme adresse i GUI-en (`ipcamera.host`). Standarden der er `192.168.1.10`.
+- Svarer det ikke, finn adressen med `sudo tcpdump -ni eth0 arp` (pakken `tcpdump`) mens du gir kameraet strøm. Adressen står etter `tell`. Bruk den i ruten over og i `ipcamera.host`. `ip route get <adressen>` skal vise `dev eth0`, ikke `wlan0`.
 
-Test uten GUI: `ffprobe -rtsp_transport tcp "rtsp://192.168.1.10:554/user=admin&password=&channel=1&stream=1.sdp?"`
+Test uten GUI: `ffprobe -rtsp_transport tcp "rtsp://192.168.1.102:554/user=admin&password=&channel=1&stream=1.sdp?"`
 
-**Video:** Kameraet sender to strømmer med 25 bilder/s, i H.264 eller H.265. `ffmpeg` koder dem om til H.264, så alle nettlesere kan vise dem og bitraten følger oppløsning og fps som for USB-kameraet. 448p bruker den lille strømmen (800×448) og koster lite CPU. 720p, 1080p og 1296p bruker hovedstrømmen (2304×1296), som koster mer CPU å dekode.
+**Video:** Kameraet sender to strømmer med 20 bilder/s, i H.264 eller H.265. `ffmpeg` koder dem om til H.264, så alle nettlesere kan vise dem og bitraten følger oppløsning og fps som for USB-kameraet. 448p bruker den lille strømmen (800×448) og koster lite CPU. 720p, 1080p og 1296p bruker hovedstrømmen (2304×1296), som koster mer CPU å dekode.
+
+**Forsinkelse:** Fra et bilde kommer fra kameraet til det vises i nettleseren går det ca. 80 ms i 1080p 10 fps, målt på Pi-en med et simulert kamera (Pi-en bruker ca. 20 ms av dem). I tillegg kommer kameraets egen tid og nettet: over 4G og VPN minst halve ping-tiden. Høyere fps gir kortere ventetid mellom bildene. Ingen ledd venter på neste bilde, og nettleseren holder seg på det nyeste i stedet for å bufre, så hakker nettet, hakker bildet. Det samme gjelder USB-kameraet.
 
 **Begge samtidig** deler CPU og 4G. Blir CPU-en full, settes oppløsningen ned som ellers, og den går opp igjen når det andre kameraet stopper. Vises begge, brukes data for begge.
 
@@ -216,7 +220,7 @@ Hvis en side blir over 1, skaleres begge ned med samme faktor. Deretter ganges b
 | `camera.device` | Tom = første USB-kamera, ellers f.eks. `/dev/video0`. |
 | `ipcamera.on` | Som `camera.on`, men settes med `POST /ipcamera`. |
 | `ipcamera.height` | 448, 720, 1080 eller 1296. |
-| `ipcamera.fps` | 1–25, men maks 20 i 1296p. |
+| `ipcamera.fps` | 1–20. |
 | `ipcamera.host` | Kameraets adresse, standard `192.168.1.10`. `test` = testbilde, for å jobbe med GUI-en uten kameraet. |
 | `ipcamera.user`, `ipcamera.password` | Innlogging på kameraet, standard `admin` og blankt. |
 | `gps.enabled`, `compass.enabled` | `false` = leses ikke, og pinnene er ledige under Kobling. |

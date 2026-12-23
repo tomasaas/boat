@@ -14,13 +14,13 @@ import socket
 import threading
 import time
 
-from camera import PIXEL_BUDGET, Camera, log, test_pattern
+from camera import PIXEL_BUDGET, Camera, drop_to, log, test_pattern
 
 # Height -> size. 448p is the substream and 1296p the full picture of the main stream; the ones
 # between are scaled down from it.
 IP_RESOLUTIONS = {448: (800, 448), 720: (1280, 720), 1080: (1920, 1080), 1296: (2304, 1296)}
 SUBSTREAM = 448
-CAMERA_FPS = 25  # what both streams send
+CAMERA_FPS = 20  # what both streams send
 RTSP_PORT = 554
 PROBE = 2        # s between probes, and the longest wait for an answer
 
@@ -73,7 +73,8 @@ class IpCamera(Camera):
 
     def source(self, height, fps):
         w, h = self.sizes[height]
-        filters = [f"fps={fps}", f"scale={w}:{h}"]
+        filters = [drop_to(fps)] if fps < CAMERA_FPS else []
+        filters.append(f"scale={w}:{h}")
         if self.simulated():
             return "test pattern", test_pattern(w, h, CAMERA_FPS), filters
         c, stream = self.config, 1 if height == SUBSTREAM else 0

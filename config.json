@@ -26,9 +26,31 @@
     "enabled": true
   },
   "camera": {
-    "on": true,
+    "on": false,
     "height": 480,
-    "fps": 15,
+    "fps": 1,
     "device": ""
+  },
+  "ipcamera": {
+    "on": false,
+    "height": 1080,
+    "fps": 20,
+    "host": "192.168.1.102",
+    "user": "admin",
+    "password": ""
+  },
+  "gps": {
+    "enabled": true,
+    "port": "/dev/ttyAMA0",
+    "baud": 9600
+  },
+  "compass": {
+    "enabled": true,
+    "declination": 0.0,
+    "mount": 0.0,
+    "mirror": false,
+    "cal_x": 0,
+    "cal_y": 0,
+    "cal_z": 0
   }
 }
