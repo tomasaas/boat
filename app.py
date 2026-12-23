@@ -12,7 +12,9 @@ Serves index.html (tabs: Styring / Konfigurasjon / Kobling) and a tiny JSON API:
     GET  /camera         camera status
     POST /camera         {"on": true/false}: off = no video over 4G until it's turned on again
     GET  /video          H.264 in fragmented MP4, endless, for MediaSource. 409 when the camera is off
+    GET  /ipcamera, POST /ipcamera, GET /ipvideo   the same three for the IP camera
     GET  /sensors        {"gps": ..., "compass": ...}: latest readings, count and time of the last
+GET /config never shows the IP camera's password. POST /config keeps every ipcamera field that's left out.
 The GUI posts /drive 10 times/s. If that stops for TIMEOUT seconds, the motors stop.
 Connections are kept alive (HTTP/1.1): over 4G, a new TCP connection for every /drive costs data.
 """
@@ -30,16 +32,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from boat import Boat, clean_config, load_config, save_config
 from camera import Camera, codec_of
 from gps import Compass, Gps
+from ipcamera import IpCamera
 
 TIMEOUT = 0.5
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 log = logging.getLogger("app")
 
 boat = None
-camera = None
+cameras = {}  # config key and path -> Camera: "camera" is USB, "ipcamera" is on ethernet
 gps = compass = None
 boat_lock = threading.Lock()
 last_drive = 0.0  # time of the last /drive, 0 = stopped by watchdog
+
+
+def public(cfg):
+    """The config without the IP camera's password, for the GUI and the log."""
+    return dict(cfg, ipcamera={k: v for k, v in cfg["ipcamera"].items() if k != "password"})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -51,13 +59,15 @@ class Handler(BaseHTTPRequestHandler):
             with open(INDEX, "rb") as f:
                 self.reply(f.read(), "text/html; charset=utf-8")
         elif self.path == "/config":
-            self.reply_json(boat.config)
-        elif self.path == "/camera":
-            self.reply_json(camera.status())
+            self.reply_json(public(boat.config))
+        elif self.path[1:] in cameras:
+            self.reply_json(cameras[self.path[1:]].status())
         elif self.path == "/sensors":
             self.reply_json({"gps": gps.status(), "compass": compass.status()})
         elif self.path == "/video":
-            self.stream_video()
+            self.stream_video(cameras["camera"])
+        elif self.path == "/ipvideo":
+            self.stream_video(cameras["ipcamera"])
         else:
             self.send_error(404)
 
@@ -74,30 +84,34 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error(409, "Relay disabled")
                 log.info("%s %s", body["relay"], "on" if body["on"] else "off")
                 self.reply_json(boat.status())
-            elif self.path == "/camera":
-                cfg = dict(boat.config, camera=dict(boat.config["camera"], on=bool(body["on"])))
+            elif self.path[1:] in cameras:
+                key = self.path[1:]
+                cfg = dict(boat.config, **{key: dict(boat.config[key], on=bool(body["on"]))})
                 save_config(cfg)
-                log.info("Camera %s", "on" if cfg["camera"]["on"] else "off")
+                log.info("%s turned %s", cameras[key].name, "on" if cfg[key]["on"] else "off")
                 boat.config = cfg
-                camera.configure(cfg["camera"])
-                self.reply_json(camera.status())
+                cameras[key].configure(cfg[key])
+                self.reply_json(cameras[key].status())
             elif self.path == "/config":
                 body.setdefault("camera", {})["on"] = boat.config["camera"]["on"]  # owned by /camera
+                body["ipcamera"] = dict(boat.config["ipcamera"], **body.get("ipcamera", {}))
+                body["ipcamera"]["on"] = boat.config["ipcamera"]["on"]
                 cfg = clean_config(body)
                 save_config(cfg)
-                log.info("New config: %s", cfg)
+                log.info("New config: %s", public(cfg))
                 boat.close()
                 boat = Boat(cfg)
                 last_drive = 0.0
-                camera.configure(cfg["camera"])
+                for key, camera in cameras.items():
+                    camera.configure(cfg[key])
                 gps.close()
                 compass.close()
                 gps, compass = Gps(cfg["gps"]), Compass(cfg["compass"])
-                self.reply_json(cfg)
+                self.reply_json(public(cfg))
             else:
                 self.send_error(404)
 
-    def stream_video(self):
+    def stream_video(self, camera):
         if not camera.config["on"]:
             return self.send_error(409, "Camera is off")
         chunks = camera.subscribe()
@@ -172,7 +186,7 @@ def watchdog():
 
 
 def main():
-    global boat, camera, gps, compass
+    global boat, gps, compass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="::", help="default: all interfaces")
     parser.add_argument("--port", type=int, default=8000)
@@ -182,7 +196,7 @@ def main():
                         format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 
     boat = Boat(load_config())
-    camera = Camera(boat.config["camera"])
+    cameras.update(camera=Camera(boat.config["camera"]), ipcamera=IpCamera(boat.config["ipcamera"]))
     gps, compass = Gps(boat.config["gps"]), Compass(boat.config["compass"])
     threading.Thread(target=watchdog, daemon=True).start()
     Server.address_family = socket.AF_INET6 if ":" in args.host else socket.AF_INET
@@ -193,7 +207,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        camera.close()
+        for camera in cameras.values():
+            camera.close()
         gps.close()
         compass.close()
         boat.close()

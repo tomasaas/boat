@@ -1,4 +1,4 @@
-"""The USB camera: H.264 video for the GUI, shared by every viewer.
+"""The USB camera: H.264 video for the GUI, shared by every viewer. ipcamera.py builds on it.
 
     camera = Camera(load_config()["camera"])
     for chunk in camera.subscribe():   # init segment + keyframe, then one MP4 fragment per frame
@@ -13,7 +13,10 @@ hardware, so libx264 encodes in software, at the lowest CPU priority: the motors
 - The bitrate follows from resolution and fps (kbps()), so the picture stays sharp without tuning.
 - If too few frames arrive while the CPU is full, the resolution steps down one notch.
 - If the Pi gets hot, the video falls back to 480p until it has cooled down.
-- If ffmpeg dies it is restarted; the motors don't notice, it's a separate process.
+- If ffmpeg dies, or sends nothing for STALL s, it is restarted; the motors don't notice, it's a
+  separate process.
+- Each camera has its own ffmpeg and its own guards, so one failing never touches the other. If the
+  Pi was too slow while both ran, the resolution goes back up when the other one stops.
 Without a USB camera it shows ffmpeg's test pattern (simulated). Without ffmpeg there's no video.
 """
 import glob
@@ -31,6 +34,7 @@ RESOLUTIONS = {480: (640, 480), 720: (1280, 720), 1080: (1920, 1080), 1440: (256
 PIXEL_BUDGET = 1920 * 1080 * 30  # pixels/s the Pi decodes and encodes with CPU to spare
 BASE_KBPS = 450                  # bitrate at 480p 15 fps; the rest scales from this
 IDLE_STOP = 5                    # s without viewers before ffmpeg stops
+STALL = 12                       # s without a frame before ffmpeg is restarted
 WINDOW = 10                      # s between fps measurements
 SLOW = 0.8                       # less than this share of the frames = too slow...
 BUSY = 0.15                      # ...and the CPU is to blame if less than this share was idle
@@ -48,10 +52,9 @@ def max_fps(height):
     return 30 if fps >= 30 else min(fps, 15)
 
 
-def kbps(height, fps):
+def kbps(w, h, fps):
     """Bitrate for a sharp picture. Grows with pixels/s to the power 0.75, since bigger pictures
     compress better per pixel: 480p 15 fps 450 kbit/s, 1080p 30 fps 3170, 1440p 15 fps 2900."""
-    w, h = RESOLUTIONS[height]
     return round(BASE_KBPS * (w * h * fps / (640 * 480 * 15)) ** 0.75)
 
 
@@ -98,6 +101,10 @@ def cpu_times():
         return None
 
 
+def test_pattern(w, h, rate):
+    return ["-re", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={rate}"]
+
+
 def halt(proc):
     proc.terminate()
     try:
@@ -139,6 +146,11 @@ class Viewer:
 
 
 class Camera:
+    name = "Camera"                  # in the log
+    sizes = RESOLUTIONS
+    max_fps = staticmethod(max_fps)
+    all = []                         # every open camera: they share the CPU
+
     def __init__(self, config):
         self.config = config
         self.lock = threading.Lock()
@@ -151,6 +163,10 @@ class Camera:
         self.last_viewer = 0.0
         self.step_down = 0       # resolution notches down because the Pi was too slow
         self.slow = None         # why, for the GUI
+        self.shared = False      # another camera ran when we stepped down
+        self.wanted = False      # on and watched, also while ffmpeg restarts
+        self.failed = False      # ffmpeg stopped by itself, and no video since
+        self.last_frame = 0.0
         self.hot = False
         self.temp = None
         self.frames = 0          # frames since the measuring window started
@@ -158,6 +174,7 @@ class Camera:
         self.cpu = None          # cpu_times() then
         self.actual_fps = None
         self.closed = False
+        Camera.all.append(self)
         threading.Thread(target=self._supervise, daemon=True).start()
 
     def configure(self, config):
@@ -170,8 +187,8 @@ class Camera:
     def subscribe(self):
         """Yields the video for one viewer: init segment + keyframe, then one fragment per frame.
         Ends when the camera is turned off or restarts with new settings. Yields nothing if the
-        camera is off or there's no ffmpeg."""
-        if not (self.config["on"] and FFMPEG):
+        camera is off or not ready, or there's no ffmpeg."""
+        if not (self.config["on"] and FFMPEG and self.ready()):
             return
         viewer = Viewer()
         with self.lock:
@@ -184,43 +201,74 @@ class Camera:
                     return
                 yield chunk
         except queue.Empty:
-            log.warning("No video from ffmpeg for 15 s")
+            log.warning("%s: no video from ffmpeg for 15 s", self.name)
         finally:
             with self.lock:
                 self.viewers.discard(viewer)
+
+    def ready(self):
+        """False = don't start ffmpeg. The USB camera always has a picture: its own or the test pattern."""
+        return True
+
+    def connected(self):
+        """True if the camera is there."""
+        device = find_device(self.config["device"])
+        return device is not None and os.path.exists(device)
+
+    def simulated(self):
+        return find_device(self.config["device"]) is None
+
+    def error(self):
+        """Why there's no video, for the GUI, or None."""
+        return "Kameraet gir ingen video." if self.failed else None
+
+    def source(self, height, fps):
+        """(description, ffmpeg input arguments, video filters) for this mode."""
+        w, h = self.sizes[height]
+        rate = 15 if fps <= 15 else 30  # what the camera sends
+        filters = [f"fps={fps}"] if fps != rate else []
+        device = find_device(self.config["device"])
+        if device:
+            return device, ["-f", "v4l2", "-input_format", "mjpeg", "-video_size", f"{w}x{h}",
+                            "-framerate", str(rate), "-i", device], filters
+        return "test pattern", test_pattern(w, h, rate), filters
 
     def mode(self):
         """(height, fps) to send now: the config, stepped down if the Pi is too slow or too hot."""
         fps = self.config["fps"]
         if self.hot:
-            return 480, min(15, fps)
-        heights = sorted(RESOLUTIONS)
+            return min(self.sizes), min(15, fps)
+        heights = sorted(self.sizes)
         height = heights[max(0, heights.index(self.config["height"]) - self.step_down)]
-        return height, min(fps, max_fps(height))
+        return height, min(fps, self.max_fps(height))
 
     def status(self):
         with self.lock:
             height, fps = self.mode()
-            w, h = RESOLUTIONS[height]
+            w, h = self.sizes[height]
             if self.hot:
-                degraded = f"Pi-en er {self.temp:.0f} °C. Videoen er satt ned til 480p til den er under {COOL} °C."
+                degraded = f"Pi-en er {self.temp:.0f} °C. Videoen er satt ned til {height}p til den er under {COOL} °C."
             else:
                 degraded = self.slow
             return {
                 "on": self.config["on"],
                 "available": FFMPEG is not None,
-                "simulated": find_device(self.config["device"]) is None,
+                "simulated": self.simulated(),
+                "connected": self.connected(),
+                "error": self.error(),
                 "running": self.proc is not None,
                 "viewers": len(self.viewers),
-                "width": w, "height": h, "fps": fps, "kbps": kbps(height, fps),
+                "width": w, "height": h, "fps": fps, "kbps": kbps(w, h, fps),
                 "actual_fps": None if self.actual_fps is None else round(self.actual_fps, 1),
                 "temp": self.temp,
                 "degraded": degraded,
-                "max_fps": {height: max_fps(height) for height in RESOLUTIONS},
+                "max_fps": {height: self.max_fps(height) for height in self.sizes},
+                "sizes": self.sizes,
             }
 
     def close(self):
         self.closed = True
+        Camera.all.remove(self)
         with self.lock:
             proc = self._stop() if self.proc else None
         if proc:
@@ -228,18 +276,12 @@ class Camera:
 
     def command(self):
         height, fps = self.mode()
-        w, h = RESOLUTIONS[height]
-        rate = 15 if fps <= 15 else 30  # what the camera sends
-        device = find_device(self.config["device"])
-        if device:
-            src = ["-f", "v4l2", "-input_format", "mjpeg", "-video_size", f"{w}x{h}",
-                   "-framerate", str(rate), "-i", device]
-        else:
-            src = ["-re", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={rate}"]
-        rate_kbps = f"{kbps(height, fps)}k"
+        w, h = self.sizes[height]
+        _, src, filters = self.source(height, fps)
+        rate_kbps = f"{kbps(w, h, fps)}k"
         return ([NICE, "-n", "19"] if NICE else []) + [
             FFMPEG, "-hide_banner", "-loglevel", "error", "-threads", "2", *src,
-            *(["-vf", f"fps={fps}"] if fps != rate else []),
+            *(["-vf", ",".join(filters)] if filters else []),
             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-threads", "2",
             "-pix_fmt", "yuv420p", "-g", str(2 * fps), "-b:v", rate_kbps, "-maxrate", rate_kbps, "-bufsize", rate_kbps,
             "-f", "mp4", "-movflags", "empty_moov+default_base_moof+frag_every_frame", "-"]
@@ -256,8 +298,15 @@ class Camera:
                     now = time.monotonic()
                     if self.viewers:
                         self.last_viewer = now
-                    want = bool(FFMPEG) and self.config["on"] and now - self.last_viewer < IDLE_STOP
+                    self.wanted = want = (bool(FFMPEG) and self.config["on"] and self.ready()
+                                          and not self.closed and now - self.last_viewer < IDLE_STOP)
+                    if self.step_down and self.shared and not self._others():
+                        self.step_down, self.slow = 0, None  # the CPU is ours again
                     if self.proc and (not want or self.args != self.command()):
+                        stopped = self._stop()
+                    elif self.proc and now - self.last_frame > STALL:
+                        log.warning("%s: no frames for %d s, restarting ffmpeg", self.name, STALL)
+                        self.failed, self.next_start = True, now + 2
                         stopped = self._stop()
                     elif want and not self.proc and now >= self.next_start:
                         self._start()
@@ -266,14 +315,17 @@ class Camera:
                 if stopped:
                     halt(stopped)
             except Exception:
-                log.exception("Camera supervisor")
+                log.exception("%s supervisor", self.name)
+
+    def _others(self):
+        return any(c.wanted for c in Camera.all if c is not self)
 
     def _start(self):
         self.args = self.command()
         height, fps = self.mode()
-        log.info("Camera on: %dp %d fps %d kbit/s from %s", height, fps, kbps(height, fps),
-                 find_device(self.config["device"]) or "test pattern")
-        self.started = time.monotonic()
+        log.info("%s on: %dp %d fps %d kbit/s from %s", self.name, height, fps,
+                 kbps(*self.sizes[height], fps), self.source(height, fps)[0])
+        self.started = self.last_frame = time.monotonic()
         self.init, self.window, self.frames, self.actual_fps = None, 0.0, 0, None
         try:
             self.proc = subprocess.Popen(self.args, stdin=subprocess.DEVNULL,
@@ -287,7 +339,7 @@ class Camera:
 
     def _stop(self):
         """Ends every viewer and returns the ffmpeg to halt() outside the lock."""
-        log.info("Camera off")
+        log.info("%s off", self.name)
         proc, self.proc, self.init, self.actual_fps = self.proc, None, None, None
         for viewer in self.viewers:
             viewer.end()
@@ -319,6 +371,8 @@ class Camera:
                 with self.lock:
                     if self.proc is proc and self.init:
                         self.frames += 1
+                        self.last_frame = time.monotonic()
+                        self.failed = False
                         for viewer in self.viewers:
                             viewer.send(self.init, moof + box, key)
         code = proc.wait()
@@ -327,13 +381,18 @@ class Camera:
                 return  # stopped by _supervise
             ran = time.monotonic() - self.started
             delay = 2 if ran > 10 else 10
-            log.warning("ffmpeg stopped (exit code %s) after %.0f s, restarting in %d s", code, ran, delay)
+            log.warning("%s: ffmpeg stopped (exit code %s) after %.0f s, restarting in %d s",
+                        self.name, code, ran, delay)
+            self.failed = True
             self._stop()
             self.next_start = time.monotonic() + delay
 
     def _log(self, proc):
         for line in proc.stderr:
-            log.warning("ffmpeg: %s", line.decode(errors="replace").rstrip())
+            log.warning("%s: ffmpeg: %s", self.name, self.redact(line.decode(errors="replace").rstrip()))
+
+    def redact(self, line):
+        return line
 
     def _measure(self, now):
         """Every WINDOW s: fps actually sent. Too few with a full CPU = step the resolution down."""
@@ -350,14 +409,15 @@ class Camera:
                 self.slow = None
         elif not busy:
             self.slow = f"Kameraet sender bare {self.actual_fps:.0f} av {fps} fps (lite lys?)."
-        elif height == min(RESOLUTIONS):
+        elif height == min(self.sizes):
             self.slow = f"Pi-en klarer bare {self.actual_fps:.0f} av {fps} fps, selv i {height}p."
         else:
             self.step_down += 1
+            self.shared = self._others()
             self.slow = (f"Pi-en klarte bare {self.actual_fps:.0f} av {fps} fps i {height}p. "
                          f"Videoen er satt ned til {self.mode()[0]}p.")
-            log.warning("Only %.1f of %d fps at %dp with the CPU full: down to %dp",
-                        self.actual_fps, fps, height, self.mode()[0])
+            log.warning("%s: only %.1f of %d fps at %dp with the CPU full: down to %dp",
+                        self.name, self.actual_fps, fps, height, self.mode()[0])
 
     def _check_temp(self, temp):
         self.temp = temp
@@ -365,7 +425,7 @@ class Camera:
             return
         if not self.hot and temp >= HOT:
             self.hot = True
-            log.warning("CPU at %.0f °C: video down to 480p", temp)
+            log.warning("%s: CPU at %.0f °C, video down to %dp", self.name, temp, min(self.sizes))
         elif self.hot and temp < COOL:
             self.hot = False
-            log.info("CPU at %.0f °C: video back to normal", temp)
+            log.info("%s: CPU at %.0f °C, video back to normal", self.name, temp)

@@ -12,6 +12,7 @@ import os
 from camera import RESOLUTIONS, max_fps
 from dshot import SIMULATED, Esc
 from gps import BAUDS
+from ipcamera import IP_RESOLUTIONS, clean_host, ip_max_fps
 
 try:
     from gpiozero import OutputDevice  # preinstalled on Raspberry Pi OS
@@ -36,6 +37,9 @@ DEFAULT_CONFIG = {
     # on: off = no video over 4G. height: a key of RESOLUTIONS. The bitrate follows from height
     # and fps (camera.kbps). device: "" = the first USB camera.
     "camera": {"on": True, "height": 480, "fps": 15, "device": ""},
+    # The IP camera on ethernet, beside the USB camera. height: a key of IP_RESOLUTIONS. user and password
+    # are the camera's own (blank password from the factory). host "test" = test pattern.
+    "ipcamera": {"on": True, "height": 448, "fps": 15, "host": "192.168.1.10", "user": "admin", "password": ""},
     # Matek M10Q-5883: GNSS on UART0 (fixed pins GPIO14/15), NMEA at 9600 baud from the factory.
     "gps": {"enabled": True, "port": "/dev/ttyAMA0", "baud": 9600},
     # Its QMC5883L on I2C bus 1. declination: east positive. mount: from the arrow on the module to the
@@ -79,6 +83,18 @@ def clean_config(cfg):
                 "fps": max(1, min(max_fps(height), int(c.get("fps", d["fps"])))),
                 "device": str(c.get("device", d["device"])).strip()}
 
+    def ipcamera():
+        c, d = cfg.get("ipcamera", {}), DEFAULT_CONFIG["ipcamera"]
+        height = int(c.get("height", d["height"]))
+        if height not in IP_RESOLUTIONS:
+            height = d["height"]
+        return {"on": bool(c.get("on", d["on"])),
+                "height": height,
+                "fps": max(1, min(ip_max_fps(height), int(c.get("fps", d["fps"])))),
+                "host": clean_host(c.get("host", "")) or d["host"],
+                "user": "".join(str(c.get("user", d["user"])).split()),
+                "password": "".join(str(c.get("password", d["password"])).split())}
+
     def gps():
         g, d = cfg.get("gps", {}), DEFAULT_CONFIG["gps"]
         port, baud = str(g.get("port", d["port"])).strip(), int(g.get("baud", d["baud"]))
@@ -101,6 +117,7 @@ def clean_config(cfg):
         "right": side("right"),
         **{key: relay(key) for key in RELAYS},
         "camera": camera(),
+        "ipcamera": ipcamera(),
         "gps": gps(),
         "compass": compass(),
     }
